@@ -1,0 +1,204 @@
+---
+suite: IngressRoute
+templates:
+  - ingressroutes.yaml
+release:
+  name: longhorn-prod
+  namespace: longhorn-system
+set:
+  global:
+    cluster: prod
+    baseDomain: example.com
+
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an entry with every default
+    set:
+      ingressRoutes:
+        longhorn: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: IngressRoute
+      - isAPIVersion:
+          of: traefik.io/v1alpha1
+      - equal:
+          path: metadata.name
+          value: longhorn
+      - equal:
+          path: metadata.namespace
+          value: longhorn-system
+      - equal:
+          path: spec.ingressClassName
+          value: traefik-internal
+      - equal:
+          path: spec.entryPoints
+          value: [websecure]
+      - equal:
+          path: spec.routes
+          value:
+            - kind: Rule
+              match: Host(`longhorn.prod.example.com`)
+              services:
+                - name: longhorn
+                  port: 80
+      - equal:
+          path: spec.tls
+          value: {}
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: longhorn-prod
+      - equal:
+          path: metadata.labels["app.kubernetes.io/managed-by"]
+          value: Helm
+
+  - it: overrides every default of an entry
+    set:
+      ingressRoutes:
+        longhorn:
+          namespace: other
+          host: ui.example.org
+          ingressClassName: traefik-external
+          entryPoints: [web, websecure]
+          service:
+            name: longhorn-frontend
+            port: http
+          tls:
+            secretName: ui-tls
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: other
+      - equal:
+          path: spec.ingressClassName
+          value: traefik-external
+      - equal:
+          path: spec.entryPoints
+          value: [web, websecure]
+      - equal:
+          path: spec.routes[0].match
+          value: Host(`ui.example.org`)
+      - equal:
+          path: spec.routes[0].services[0]
+          value:
+            name: longhorn-frontend
+            port: http
+      - equal:
+          path: spec.tls
+          value:
+            secretName: ui-tls
+
+  - it: takes the class from global.ingressClassName
+    set:
+      global:
+        ingressClassName: traefik-external
+      ingressRoutes:
+        longhorn: {}
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: traefik-external
+
+  - it: runs tpl on host and service name
+    set:
+      ingressRoutes:
+        grafana:
+          host: "grafana.{{ .Values.global.cluster }}.lan"
+          service:
+            name: "{{ .Release.Name }}-grafana"
+    asserts:
+      - equal:
+          path: spec.routes[0].match
+          value: Host(`grafana.prod.lan`)
+      - equal:
+          path: spec.routes[0].services[0].name
+          value: longhorn-prod-grafana
+
+  - it: lists middlewares in key order, with their namespace when set
+    set:
+      ingressRoutes:
+        longhorn:
+          middlewares:
+            b-auth:
+              namespace: traefik
+            a-headers: {}
+            dropped: null
+    asserts:
+      - equal:
+          path: spec.routes[0].middlewares
+          value:
+            - name: a-headers
+            - name: b-auth
+              namespace: traefik
+
+  - it: skips an entry with enabled false
+    set:
+      ingressRoutes:
+        longhorn:
+          enabled: false
+        homepage: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: homepage
+
+  - it: skips a null entry (deleted by a per-cluster file)
+    set:
+      ingressRoutes:
+        longhorn: null
+        homepage: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: homepage
+
+  - it: renders one document per entry
+    set:
+      ingressRoutes:
+        longhorn: {}
+        homepage:
+          enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: fails to derive a host without a cluster
+    set:
+      global:
+        cluster: ""
+      ingressRoutes:
+        longhorn: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "global.cluster is required: ingressRoutes.longhorn derives its host"
+
+  - it: fails to derive a host without a base domain
+    set:
+      global:
+        baseDomain: ""
+      ingressRoutes:
+        longhorn: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "global.baseDomain is required: ingressRoutes.longhorn derives its host"
+
+  - it: needs no cluster when the host is explicit
+    set:
+      global:
+        cluster: ""
+        baseDomain: ""
+      ingressRoutes:
+        longhorn:
+          host: ui.example.org
+    asserts:
+      - hasDocuments:
+          count: 1
