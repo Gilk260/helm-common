@@ -1,0 +1,55 @@
+{{- /*
+One VMRule per alertRules entry. Rule fields are copied from values with
+toYaml, never through tpl, so `{{ $labels.x }}` and `{{ $value }}` reach
+vmalert verbatim. Groups and alerts are dicts: they render in key order.
+*/ -}}
+{{- range $ruleName, $rule := .Values.alertRules }}
+{{- if include "common.enabled" $rule }}
+{{- if hasSuffix "-target-down" $ruleName }}
+{{- fail (printf "alertRules.%s: the -target-down suffix is reserved for the TargetDown alert of each scrape" $ruleName) }}
+{{- end }}
+{{- $groups := list }}
+{{- range $groupName, $group := $rule.groups }}
+{{- if include "common.enabled" $group }}
+{{- $alerts := list }}
+{{- range $alertName, $alert := $group.rules }}
+{{- if include "common.enabled" $alert }}
+{{- $where := printf "alertRules.%s.groups.%s.rules.%s" $ruleName $groupName $alertName }}
+{{- $severity := dig "labels" "severity" "" $alert }}
+{{- if not (has $severity (list "critical" "warning" "info")) }}
+{{- fail (printf "%s.labels.severity must be critical, warning or info, got %q" $where $severity) }}
+{{- end }}
+{{- $out := dict "alert" $alertName "expr" (required (printf "%s.expr is required" $where) $alert.expr) "labels" $alert.labels }}
+{{- with $alert.for }}
+{{- $_ := set $out "for" . }}
+{{- end }}
+{{- with $alert.annotations }}
+{{- $_ := set $out "annotations" . }}
+{{- end }}
+{{- $alerts = append $alerts $out }}
+{{- end }}
+{{- end }}
+{{- if $alerts }}
+{{- $out := dict "name" $groupName "rules" $alerts }}
+{{- with $group.interval }}
+{{- $_ := set $out "interval" . }}
+{{- end }}
+{{- $groups = append $groups $out }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $groups }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: {{ $ruleName }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "common.labels" $ | nindent 4 }}
+spec:
+  groups:
+    {{- toYaml $groups | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}

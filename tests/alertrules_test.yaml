@@ -1,0 +1,234 @@
+---
+suite: VMRule
+templates:
+  - alertrules.yaml
+release:
+  name: kyverno-prod
+  namespace: kyverno
+
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders groups and alerts from dicts
+    set:
+      alertRules:
+        kyverno:
+          groups:
+            kyverno-policies:
+              interval: 1m
+              rules:
+                KyvernoPolicyViolations:
+                  expr: sum(kyverno_policy_results_total{rule_result="fail"}) > 0
+                  for: 15m
+                  labels:
+                    severity: warning
+                    team: platform
+                  annotations:
+                    summary: Kyverno reports policy violations
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: VMRule
+      - isAPIVersion:
+          of: operator.victoriametrics.com/v1beta1
+      - equal:
+          path: metadata.name
+          value: kyverno
+      - equal:
+          path: metadata.namespace
+          value: kyverno
+      - equal:
+          path: spec.groups
+          value:
+            - name: kyverno-policies
+              interval: 1m
+              rules:
+                - alert: KyvernoPolicyViolations
+                  expr: sum(kyverno_policy_results_total{rule_result="fail"}) > 0
+                  for: 15m
+                  labels:
+                    severity: warning
+                    team: platform
+                  annotations:
+                    summary: Kyverno reports policy violations
+
+  - it: keeps $labels and $value templates verbatim
+    set:
+      alertRules:
+        infrastructure:
+          groups:
+            node-health:
+              rules:
+                DiskSpaceRunningLow:
+                  expr: node_filesystem_avail_bytes / node_filesystem_size_bytes * 100 < 15
+                  labels:
+                    severity: warning
+                  annotations:
+                    summary: "Disk space below 15% on {{ $labels.instance }}"
+                    description: "{{ $labels.instance }} has {{ $value | printf \"%.1f\" }}% free."
+    asserts:
+      - equal:
+          path: spec.groups[0].rules[0].annotations.summary
+          value: "Disk space below 15% on {{ $labels.instance }}"
+      - equal:
+          path: spec.groups[0].rules[0].annotations.description
+          value: "{{ $labels.instance }} has {{ $value | printf \"%.1f\" }}% free."
+
+  - it: omits for, annotations and interval when unset
+    set:
+      alertRules:
+        kyverno:
+          groups:
+            g:
+              rules:
+                A:
+                  expr: vector(1)
+                  labels:
+                    severity: info
+    asserts:
+      - equal:
+          path: spec.groups[0]
+          value:
+            name: g
+            rules:
+              - alert: A
+                expr: vector(1)
+                labels:
+                  severity: info
+
+  - it: skips disabled or deleted alerts, groups and rules
+    set:
+      alertRules:
+        kept:
+          groups:
+            g:
+              rules:
+                Kept:
+                  expr: vector(1)
+                  labels: {severity: info}
+                Off:
+                  enabled: false
+                  expr: vector(1)
+                  labels: {severity: info}
+                Deleted: null
+            off:
+              enabled: false
+              rules:
+                A:
+                  expr: vector(1)
+                  labels: {severity: info}
+            deleted: null
+        off:
+          enabled: false
+          groups:
+            g:
+              rules:
+                A:
+                  expr: vector(1)
+                  labels: {severity: info}
+        deleted: null
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: kept
+      - lengthEqual:
+          path: spec.groups
+          count: 1
+      - lengthEqual:
+          path: spec.groups[0].rules
+          count: 1
+      - equal:
+          path: spec.groups[0].rules[0].alert
+          value: Kept
+
+  - it: renders no VMRule when every alert is disabled
+    set:
+      alertRules:
+        kyverno:
+          groups:
+            g:
+              rules:
+                A:
+                  enabled: false
+                  expr: vector(1)
+                  labels: {severity: info}
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: fails without a severity
+    set:
+      alertRules:
+        kyverno:
+          groups:
+            g:
+              rules:
+                A:
+                  expr: vector(1)
+    asserts:
+      - failedTemplate:
+          errorPattern: 'alertRules.kyverno.groups.g.rules.A.labels.severity must be critical, warning or info, got ""'
+
+  - it: fails with a severity outside the alerting contract
+    set:
+      alertRules:
+        kyverno:
+          groups:
+            g:
+              rules:
+                A:
+                  expr: vector(1)
+                  labels: {severity: page}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'labels.severity must be critical, warning or info, got "page"'
+
+  - it: fails without an expression
+    set:
+      alertRules:
+        kyverno:
+          groups:
+            g:
+              rules:
+                A:
+                  labels: {severity: info}
+    asserts:
+      - failedTemplate:
+          errorPattern: "alertRules.kyverno.groups.g.rules.A.expr is required"
+
+  - it: reserves the -target-down suffix for scrapes
+    set:
+      alertRules:
+        kyverno-target-down:
+          groups:
+            g:
+              rules:
+                A:
+                  expr: vector(1)
+                  labels: {severity: info}
+    asserts:
+      - failedTemplate:
+          errorPattern: "the -target-down suffix is reserved"
+
+  - it: keeps $labels and $value verbatim when read from a values file
+    values:
+      - ../ci/default-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: infrastructure
+    asserts:
+      - equal:
+          path: spec.groups[0].rules[0].alert
+          value: DiskSpaceRunningLow
+      - equal:
+          path: spec.groups[0].rules[0].annotations.description
+          value: "Root filesystem on {{ $labels.instance }} has {{ $value | printf \"%.1f\" }}% free space."
+      - equal:
+          path: spec.groups[0].rules[1].annotations.summary
+          value: "Node {{ $labels.instance }} is unreachable"
