@@ -1,0 +1,8 @@
+---
+chart-dirs:
+  - .
+target-branch: master
+validate-maintainers: false
+check-version-increment: true
+validate-chart-schema: true
+validate-yaml: true

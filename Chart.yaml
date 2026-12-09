@@ -1,0 +1,19 @@
+apiVersion: v2
+name: common
+description: >-
+  Traefik IngressRoutes, VictoriaMetrics scrapes and alert rules for one app,
+  deployed as an extra source of the app's own Argo CD Application
+type: application
+version: 0.1.0
+
+home: https://github.com/Gilk260/helm-common
+
+maintainers:
+  - name: Gilk
+    email: Gilk260@gmail.com
+
+keywords:
+  - traefik
+  - ingressroute
+  - victoriametrics
+  - vmrule
