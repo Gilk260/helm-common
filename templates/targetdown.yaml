@@ -1,0 +1,62 @@
+{{- /*
+One VMRule <name>-target-down per scrape, unless alertWhenDown: false.
+
+The series selector must match the targets of this scrape only:
+- VMPodScrape: vmagent sets job="<scrape namespace>/<scrape name>".
+- VMServiceScrape: job is the Service name, unknown here, so match the scraped
+  namespaces and port names (the `endpoint` label).
+`absent()` covers the target scaled to zero: no target, no `up` series.
+*/ -}}
+{{- $seen := dict }}
+{{- range $kind := list "serviceScrapes" "podScrapes" }}
+{{- range $name, $scrape := index $.Values $kind }}
+{{- if and (include "common.enabled" $scrape) (ne (toString (get $scrape "alertWhenDown")) "false") }}
+{{- if hasKey $seen $name }}
+{{- fail (printf "serviceScrapes.%s and podScrapes.%s both alert when down: their %s-target-down VMRules would collide, rename one" $name $name $name) }}
+{{- end }}
+{{- $_ := set $seen $name true }}
+{{- $selector := "" }}
+{{- if eq $kind "podScrapes" }}
+{{- $selector = printf "job=%q" (printf "%s/%s" $.Release.Namespace $name) }}
+{{- else }}
+{{- $namespaces := $scrape.namespaces | default (list $.Release.Namespace) }}
+{{- $ports := list }}
+{{- range $port, $endpoint := $scrape.endpoints }}
+{{- if kindIs "map" $endpoint }}
+{{- $ports = append $ports $port }}
+{{- end }}
+{{- end }}
+{{- $matchers := list }}
+{{- range $label, $values := dict "namespace" $namespaces "endpoint" $ports }}
+{{- if eq (len $values) 1 }}
+{{- $matchers = append $matchers (printf "%s=%q" $label (first $values)) }}
+{{- else }}
+{{- $matchers = append $matchers (printf "%s=~%q" $label (join "|" $values)) }}
+{{- end }}
+{{- end }}
+{{- $selector = join ", " $matchers }}
+{{- end }}
+{{- $alert := dict
+  "alert" (printf "%sTargetDown" (camelcase $name))
+  "expr" (printf "up{%s} == 0 or absent(up{%s})" $selector $selector)
+  "for" "5m"
+  "labels" (dict "severity" "critical")
+  "annotations" (dict
+    "summary" (printf "%s/%s has no healthy target" $.Release.Namespace $name)
+    "description" (printf "A target of %s %s/%s has been down, or no target has existed, for 5 minutes. Down target: {{ $labels.instance }}" (ternary "VMPodScrape" "VMServiceScrape" (eq $kind "podScrapes")) $.Release.Namespace $name)) }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: {{ $name }}-target-down
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "common.labels" $ | nindent 4 }}
+spec:
+  groups:
+    - name: {{ $name }}-target-down
+      rules:
+        {{- toYaml (list $alert) | nindent 8 }}
+{{- end }}
+{{- end }}
+{{- end }}
