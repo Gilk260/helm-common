@@ -1,0 +1,63 @@
+---
+suite: Namespace
+templates:
+  - namespaces.yaml
+release:
+  name: longhorn-prod
+  namespace: longhorn-system
+
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an entry with every default, cluster-scoped
+    set:
+      namespaces:
+        media: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Namespace
+      - equal:
+          path: metadata.name
+          value: media
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: longhorn-prod
+      - equal:
+          path: metadata.annotations
+          value:
+            argocd.argoproj.io/sync-options: Delete=false,Prune=false
+
+  - it: adds labels and annotations, and deletes a default with null
+    set:
+      namespaces:
+        media:
+          labels:
+            pod-security.kubernetes.io/enforce: restricted
+          annotations:
+            argocd.argoproj.io/sync-options: null
+            example.com/owner: media
+    asserts:
+      - equal:
+          path: metadata.labels["pod-security.kubernetes.io/enforce"]
+          value: restricted
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/owner: media
+
+  - it: skips an entry with enabled false or null
+    set:
+      namespaces:
+        media:
+          enabled: false
+        other: null
+    asserts:
+      - hasDocuments:
+          count: 0

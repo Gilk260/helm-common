@@ -1,0 +1,15 @@
+{{- $namespaces := dict }}
+{{- $_ := include "common.mergeEntries" (dict "entries" .Values.namespaces "defaults" .Values.defaults.namespace "out" $namespaces) }}
+{{- range $name, $namespace := $namespaces }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- toYaml (merge (include "common.labels" $ | fromYaml) ($namespace.labels | default dict)) | nindent 4 }}
+  {{- with $namespace.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

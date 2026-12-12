@@ -45,6 +45,14 @@ resourceQuotas: {}
 # deep-merged onto `defaults.limitRange`.
 limitRanges: {}
 
+# -- `PersistentVolumeClaim`s keyed by resource name, deep-merged onto
+# `defaults.persistentVolumeClaim`. An entry may live in another namespace
+# than the release, e.g. a volume the storage app declares for the apps.
+persistentVolumeClaims: {}
+
+# -- `Namespace`s keyed by name, deep-merged onto `defaults.namespace`.
+namespaces: {}
+
 # Every default of a workload lives here, never in the templates. An entry is
 # deep-merged onto its default: maps merge key by key, lists and scalars
 # replace, `false` and `0` override, and `null` deletes a default (e.g.
@@ -245,3 +253,31 @@ defaults:
         default:
           cpu: 500m
           memory: 256Mi
+
+  persistentVolumeClaim:
+    # -- Namespace of the claim. Empty: the release namespace.
+    namespace: ""
+    # -- StorageClass. Empty: the cluster's default class.
+    storageClassName: ""
+    # -- Access modes.
+    accessModes: [ReadWriteOnce]
+    # -- Requested size, e.g. `50Gi`. Required.
+    size: ""
+    # -- `Filesystem` or `Block`. Empty: the API default (`Filesystem`).
+    volumeMode: ""
+    # -- PersistentVolume to bind to (a static volume). Empty: provisioned.
+    volumeName: ""
+    # -- Labels, on top of the common labels.
+    labels: {}
+    # -- Annotations. Argo CD never deletes nor prunes a claim: removing it
+    # from the values or deleting the app leaves the data in place.
+    annotations:
+      argocd.argoproj.io/sync-options: Delete=false,Prune=false
+
+  namespace:
+    # -- Labels, on top of the common labels, e.g. Pod Security admission.
+    labels: {}
+    # -- Annotations. Argo CD never deletes nor prunes a namespace, which
+    # would delete everything in it.
+    annotations:
+      argocd.argoproj.io/sync-options: Delete=false,Prune=false

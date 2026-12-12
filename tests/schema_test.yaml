@@ -266,3 +266,32 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "env/NTFY_CACHE_SIZE"
+
+  - it: rejects an unknown key in a PersistentVolumeClaim
+    set:
+      persistentVolumeClaims:
+        media:
+          storage: 1Gi
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?storage'?"
+
+  - it: rejects an unknown access mode
+    set:
+      persistentVolumeClaims:
+        media:
+          size: 1Gi
+          accessModes: [RWX]
+    asserts:
+      - failedTemplate:
+          errorPattern: "accessModes"
+
+  - it: rejects an unknown key in a Namespace
+    set:
+      namespaces:
+        media:
+          label:
+            a: b
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?label'?"

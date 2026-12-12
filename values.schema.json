@@ -42,6 +42,14 @@
       "type": "object",
       "additionalProperties": { "$ref": "#/definitions/limitRange" }
     },
+    "persistentVolumeClaims": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/persistentVolumeClaim" }
+    },
+    "namespaces": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/namespace" }
+    },
     "defaults": {
       "type": "object",
       "description": "Defaults every entry of its kind is deep-merged onto.",
@@ -52,11 +60,43 @@
         "port": { "$ref": "#/definitions/port" },
         "service": { "$ref": "#/definitions/extraService" },
         "resourceQuota": { "$ref": "#/definitions/resourceQuota" },
-        "limitRange": { "$ref": "#/definitions/limitRange" }
+        "limitRange": { "$ref": "#/definitions/limitRange" },
+        "persistentVolumeClaim": { "$ref": "#/definitions/persistentVolumeClaim" },
+        "namespace": { "$ref": "#/definitions/namespace" }
       }
     }
   },
   "definitions": {
+    "persistentVolumeClaim": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "namespace": { "$ref": "#/definitions/string" },
+        "storageClassName": { "$ref": "#/definitions/string" },
+        "accessModes": {
+          "type": ["array", "null"],
+          "items": { "enum": ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"] }
+        },
+        "size": {
+          "type": ["string", "null"],
+          "description": "A quantity, e.g. 50Gi: a string, so 1.10 is never read as 1.1."
+        },
+        "volumeMode": { "enum": ["", "Filesystem", "Block", null] },
+        "volumeName": { "$ref": "#/definitions/string" },
+        "labels": { "$ref": "#/definitions/stringMap" },
+        "annotations": { "$ref": "#/definitions/stringMap" }
+      }
+    },
+    "namespace": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "labels": { "$ref": "#/definitions/stringMap" },
+        "annotations": { "$ref": "#/definitions/stringMap" }
+      }
+    },
     "enabled": {
       "type": "boolean",
       "description": "false skips the entry without deleting it."

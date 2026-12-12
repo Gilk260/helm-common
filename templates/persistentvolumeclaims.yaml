@@ -1,0 +1,28 @@
+{{- $claims := dict }}
+{{- $_ := include "common.mergeEntries" (dict "entries" .Values.persistentVolumeClaims "defaults" .Values.defaults.persistentVolumeClaim "out" $claims) }}
+{{- range $name, $claim := $claims }}
+{{- $size := required (printf "persistentVolumeClaims.%s.size is required, e.g. 50Gi" $name) $claim.size }}
+{{- if not $claim.accessModes }}
+{{- fail (printf "persistentVolumeClaims.%s.accessModes needs at least one mode" $name) }}
+{{- end }}
+{{- $spec := dict "accessModes" $claim.accessModes "resources" (dict "requests" (dict "storage" $size)) }}
+{{- range $field := list "storageClassName" "volumeMode" "volumeName" }}
+{{- with get $claim $field }}
+{{- $_ := set $spec $field . }}
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  namespace: {{ $claim.namespace | default $.Release.Namespace }}
+  labels:
+    {{- toYaml (merge (include "common.labels" $ | fromYaml) ($claim.labels | default dict)) | nindent 4 }}
+  {{- with $claim.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
