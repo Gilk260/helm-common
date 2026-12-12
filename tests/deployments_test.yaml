@@ -356,7 +356,7 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].startupProbe
 
-  - it: renders env in name order, scalars as strings and maps passed through
+  - it: renders env in name order, strings and booleans as values and maps passed through
     set:
       workloads:
         ntfy:
@@ -364,7 +364,7 @@ tests:
             ntfy:
               env:
                 NTFY_LISTEN_HTTP: ":8080"
-                NTFY_CACHE_DURATION: 12
+                NTFY_CACHE_DURATION: "12"
                 NTFY_ENABLE_LOGIN: true
                 NTFY_DROPPED: null
                 NTFY_AUTH:
@@ -655,3 +655,136 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "workloads.ntfy: port name http is used by both .* and .*; port names are unique in a pod"
+
+  - it: drops the default rollingUpdate of a Recreate strategy
+    set:
+      workloads:
+        ntfy:
+          strategy:
+            type: Recreate
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+
+  - it: replaces a default volume the workload redefines, a volume has one source
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            tmp:
+              persistentVolumeClaim:
+                claimName: ntfy-tmp
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              persistentVolumeClaim:
+                claimName: ntfy-tmp
+
+  - it: fails on a mount of a deleted volume
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            tmp: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.volumeMounts.tmp mounts no volume of the workload: add volumes.tmp, or remove"
+
+  - it: renders no volume nor mount once both are deleted
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            tmp: null
+          containers:
+            ntfy:
+              volumeMounts:
+                tmp: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.volumes
+      - notExists:
+          path: spec.template.spec.containers[0].volumeMounts
+
+  - it: fails on a probe with two handlers
+    set:
+      defaults:
+        container:
+          probes:
+            liveness:
+              httpGet:
+                path: /healthz
+                port: http
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              probes:
+                liveness:
+                  exec:
+                    command: ["true"]
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy.containers.ntfy.probes.liveness has handlers exec, httpGet; a probe has one, remove the others with null"
+
+  - it: fails on a request above its limit, in any unit
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              resources:
+                requests:
+                  memory: 0.5Gi
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.resources.requests.memory \\(0.5Gi\\) is above limits.memory \\(256Mi\\): raise"
+
+  - it: accepts a request equal to its limit in another unit, or without a limit
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              resources:
+                requests:
+                  cpu: "0.5"
+                  memory: 268435456
+                limits:
+                  cpu: 500m
+                  memory: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits
+          value:
+            cpu: 500m
+
+  - it: fails on a quantity it cannot read
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              resources:
+                requests:
+                  cpu: lots
+    asserts:
+      - failedTemplate:
+          errorMessage: "lots is not a quantity this chart understands (e.g. 500m, 2, 256Mi, 1G)"
+
+  - it: fails on a container name used by an init container too
+    set:
+      workloads:
+        ntfy:
+          initContainers:
+            ntfy:
+              image:
+                repository: busybox
+                tag: "1.37"
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy: container name ntfy is used in both containers and initContainers; names are unique in a pod"

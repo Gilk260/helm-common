@@ -208,7 +208,7 @@ tests:
               ports: [metrics]
     asserts:
       - failedTemplate:
-          errorMessage: "workloads.ntfy: Service ntfy-metrics exposes port metrics, which no container of the workload declares"
+          errorMessage: "workloads.ntfy: Service ntfy-metrics exposes port metrics, which no container or sidecar of the workload declares"
 
   - it: fails on an extra Service without ports
     set:
@@ -230,3 +230,78 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "workloads.ntfy.extraServices.ntfy: the workload's own Service has this name"
+
+  - it: deletes the workload's Service with null
+    set:
+      workloads:
+        ntfy:
+          service: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: exposes the ports of native sidecars, not of run-once init containers
+    set:
+      workloads:
+        ntfy:
+          initContainers:
+            migrate:
+              image:
+                repository: busybox
+                tag: "1.37"
+              ports:
+                admin:
+                  containerPort: 9000
+            proxy:
+              image:
+                repository: envoyproxy/envoy
+                tag: v1.32.0
+              restartPolicy: Always
+              ports:
+                proxy:
+                  containerPort: 10000
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - name: http
+              port: 8080
+              targetPort: http
+              protocol: TCP
+            - name: proxy
+              port: 10000
+              targetPort: proxy
+              protocol: TCP
+
+  - it: fails on two ports with the same Service port and protocol
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                admin:
+                  containerPort: 8081
+                  servicePort: 8080
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy: Service ntfy gets 8080/TCP from both ports admin and http; set a different servicePort"
+
+  - it: allows the same Service port on two protocols
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                dns-tcp:
+                  containerPort: 5353
+                  servicePort: 53
+                dns-udp:
+                  containerPort: 5353
+                  servicePort: 53
+                  protocol: UDP
+    asserts:
+      - lengthEqual:
+          path: spec.ports
+          count: 3

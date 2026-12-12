@@ -3,19 +3,24 @@
 {{- $where := printf "workloads.%s" $name }}
 {{- $w := dict }}
 {{- $_ := include "common.workload" (dict "root" $ "name" $name "values" $values "out" $w) }}
-{{- /* Every port of the pod, as a Service port, keyed by port name. */}}
+{{- /* Every port of the running pod, as a Service port, keyed by port name:
+those of the containers and of the native sidecars, not of run-once init containers. */}}
 {{- $all := dict }}
 {{- $exposed := list }}
 {{- range $field := list "initContainers" "containers" }}
 {{- range $cname, $c := get $w $field }}
+{{- if or (eq $field "containers") (eq (toString $c.restartPolicy) "Always") }}
 {{- range $pname, $port := $c.ports }}
-{{- $item := dict "name" $pname "port" ($port.servicePort | default $port.containerPort) "targetPort" $pname "protocol" $port.protocol }}
-{{- with $port.appProtocol }}
-{{- $_ := set $item "appProtocol" . }}
+{{- $item := dict "name" $pname "port" ($port.servicePort | default $port.containerPort) "targetPort" $pname }}
+{{- range $field := list "protocol" "appProtocol" }}
+{{- with get $port $field }}
+{{- $_ := set $item $field . }}
+{{- end }}
 {{- end }}
 {{- $_ := set $all $pname $item }}
 {{- if $port.expose }}
 {{- $exposed = append $exposed $pname }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -35,11 +40,18 @@
 {{- end }}
 {{- range $sname, $service := $services }}
 {{- $ports := list }}
+{{- $numbers := dict }}
 {{- range $pname := $service.ports }}
 {{- if not (hasKey $all $pname) }}
-{{- fail (printf "%s: Service %s exposes port %s, which no container of the workload declares" $where $sname $pname) }}
+{{- fail (printf "%s: Service %s exposes port %s, which no container or sidecar of the workload declares" $where $sname $pname) }}
 {{- end }}
-{{- $ports = append $ports (get $all $pname) }}
+{{- $port := get $all $pname }}
+{{- $number := printf "%v/%v" $port.port $port.protocol }}
+{{- if hasKey $numbers $number }}
+{{- fail (printf "%s: Service %s gets %s from both ports %s and %s; set a different servicePort" $where $sname $number (get $numbers $number) $pname) }}
+{{- end }}
+{{- $_ := set $numbers $number $pname }}
+{{- $ports = append $ports $port }}
 {{- end }}
 {{- $spec := omit $service "annotations" "ports" }}
 {{- $_ := set $spec "selector" (include "common.selectorLabels" (dict "root" $ "name" $name) | fromYaml) }}

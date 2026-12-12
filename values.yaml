@@ -57,6 +57,7 @@ defaults:
     # -- Old ReplicaSets kept to roll back to.
     revisionHistoryLimit: 3
     # -- Rollout: never below the desired count, one extra pod at a time.
+    # `type: Recreate` drops `rollingUpdate`.
     strategy:
       type: RollingUpdate
       rollingUpdate:
@@ -116,7 +117,9 @@ defaults:
         whenUnsatisfiable: ScheduleAnyway
         matchLabelKeys: [pod-template-hash]
     # -- Pod volumes keyed by name, fields passed through. `tmp` backs the
-    # writable `/tmp` of a read-only root filesystem.
+    # writable `/tmp` of a read-only root filesystem. A volume the workload
+    # defines replaces the default of the same name (a volume has one source).
+    # Deleting one fails the render while a container still mounts it.
     volumes:
       tmp:
         emptyDir: {}
@@ -157,8 +160,9 @@ defaults:
     command: []
     # -- Arguments.
     args: []
-    # -- Environment variables keyed by name: a scalar becomes `value`, a map
-    # is passed through (`valueFrom`). Rendered in name order.
+    # -- Environment variables keyed by name: a string or boolean becomes
+    # `value`, a map is passed through (`valueFrom`). Quote numbers. Rendered
+    # in name order.
     env: {}
     # -- envFrom, passed through.
     envFrom: []
@@ -168,6 +172,7 @@ defaults:
     # -- Probes. Without a handler (`httpGet`, `tcpSocket`, `exec`, `grpc`),
     # a probe checks the container's first TCP port in name order, and is left
     # out when the container has none. `enabled: false` or `null` removes one.
+    # A probe has one handler: a second one fails the render.
     probes:
       startup:
         periodSeconds: 5
@@ -181,7 +186,8 @@ defaults:
         timeoutSeconds: 1
         failureThreshold: 3
     # -- Requests and limits. The memory limit bounds a leak, the CPU limit a
-    # runaway (`limits.cpu: null` removes it, to avoid CPU throttling).
+    # runaway (`limits.cpu: null` removes it, to avoid CPU throttling). A
+    # request above its limit fails the render: raise both together.
     resources:
       requests:
         cpu: 50m

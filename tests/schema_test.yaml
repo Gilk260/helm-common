@@ -254,3 +254,15 @@ tests:
         gone: null
     asserts:
       - notFailedTemplate: {}
+
+  - it: rejects an unquoted number in env
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              env:
+                NTFY_CACHE_SIZE: 1000000
+    asserts:
+      - failedTemplate:
+          errorPattern: "env/NTFY_CACHE_SIZE"
