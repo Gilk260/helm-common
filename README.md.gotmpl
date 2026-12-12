@@ -105,6 +105,81 @@ alertRules:
 
 Rules are copied verbatim, never through `tpl`.
 
+### Workloads
+
+An app that only ships container images, one or several, is a workload: a Deployment, its
+ServiceAccount, its Service, extra Services and a PodDisruptionBudget, all named after the key.
+
+```yaml
+workloads:
+  ntfy:                           # name of every resource of the workload
+    replicas: 2
+    containers:                   # keyed by container name, rendered in name order
+      ntfy:
+        image:
+          repository: binwiederhier/ntfy
+          tag: v2.11.0            # a string; a tag or a digest is required, latest is rejected
+        args: [serve]
+        ports:                    # keyed by port name (15 characters at most)
+          http:
+            containerPort: 8080   # required
+            servicePort: 80       # default: containerPort
+          metrics:
+            containerPort: 9090
+            expose: false         # not on the workload's Service
+        env:
+          NTFY_BASE_URL: https://ntfy.example.com
+          NTFY_AUTH_FILE:
+            valueFrom:
+              secretKeyRef: {name: ntfy, key: auth-file}
+        probes:                   # startup, liveness, readiness: default tcpSocket on the first TCP port
+          readiness:
+            httpGet: {path: /v1/health, port: http}
+        resources:
+          limits:
+            cpu: null             # null deletes a default
+      exporter:                   # a second image in the same pod
+        image:
+          repository: prom/statsd-exporter
+          tag: v0.28.0
+        ports:
+          statsd: {containerPort: 9125, protocol: UDP}
+    extraServices:                # one more Service per set of ports
+      ntfy-metrics:
+        ports: [metrics]
+    podDisruptionBudget:
+      minAvailable: 1             # replaces the default maxUnavailable: 1
+```
+
+Each workload is deep-merged onto `defaults.workload`, each container and init container onto
+`defaults.container`, each port onto `defaults.port`, each Service onto `defaults.service`. Maps merge
+key by key, lists and scalars replace, `false` and `0` override a default and `null` deletes one.
+Setting `defaults` in a per-cluster file changes every workload of the app. Built in by default:
+
+- **Security**: non-root, `RuntimeDefault` seccomp, no privilege escalation, read-only root filesystem
+  with a writable `emptyDir` on `/tmp`, every capability dropped, no API token, no service links.
+- **Resources**: CPU and memory requests and limits on every container.
+- **Probes**: startup, liveness and readiness on the first TCP port, unless a handler is given.
+- **Availability**: rolling updates that never go below the desired count, soft anti-affinity and a
+  topology spread over nodes, a PodDisruptionBudget that lets drains evict unhealthy pods.
+
+The selector labels are `app.kubernetes.io/name: <workload>` and `app.kubernetes.io/instance: <release>`;
+a Deployment selector is immutable, so renaming a workload replaces it.
+
+### Namespace quotas
+
+```yaml
+resourceQuotas:
+  compute:                        # ResourceQuota name, deep-merged onto defaults.resourceQuota
+    hard:
+      pods: "10"
+limitRanges:
+  containers:                     # LimitRange name, deep-merged onto defaults.limitRange
+    limits:                       # keyed by type: Container, Pod, PersistentVolumeClaim
+      Container:
+        max: {memory: 4Gi}
+```
+
 {{ template "chart.maintainersSection" . }}
 
 {{ template "chart.valuesSection" . }}
