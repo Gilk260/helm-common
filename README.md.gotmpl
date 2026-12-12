@@ -158,7 +158,8 @@ Setting `defaults` in a per-cluster file changes every workload of the app. Wher
 one variant only, the entry's choice replaces the default: a volume defined in the workload replaces
 the default volume of that name, and `strategy.type: Recreate` drops `rollingUpdate`. What the API
 would reject fails the render instead: a probe with two handlers, a request above its limit, a mount
-of a deleted volume, a container or port name used twice, two ports on the same Service port.
+of a deleted volume or without `mountPath`, two mounts on one path, a container or port name used
+twice, two ports on the same Service port.
 Quote numbers in `env`. The Services carry the ports of the containers and of native sidecars
 (`initContainers` with `restartPolicy: Always`), never those of run-once init containers.
 
@@ -173,6 +174,38 @@ Built in by default:
 
 The selector labels are `app.kubernetes.io/name: <workload>` and `app.kubernetes.io/instance: <release>`;
 a Deployment selector is immutable, so renaming a workload replaces it.
+
+### Volumes
+
+A workload mounts a claim created elsewhere, e.g. by the storage app, by its name. Mounts are keyed
+by their own name: `volume` picks the volume (default: the key), so one volume can be mounted at
+several paths, one `subPath` each, in any container of the pod:
+
+```yaml
+workloads:
+  jellyfin:
+    volumes:
+      media:
+        existingClaim: media      # = persistentVolumeClaim: {claimName: media}
+      cache:
+        emptyDir: {}              # any other source is passed through
+    containers:
+      jellyfin:
+        volumeMounts:
+          movies:
+            volume: media         # default: the key, movies
+            mountPath: /movies
+            subPath: movies
+          tv:
+            volume: media
+            mountPath: /tv
+            subPath: tv
+          cache:
+            mountPath: /cache
+```
+
+A claim is namespaced: the pod mounts the claim of that name in its own namespace, which the storage
+app creates there (see below).
 
 ### Namespace quotas
 

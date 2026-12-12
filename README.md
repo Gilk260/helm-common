@@ -156,7 +156,8 @@ Setting `defaults` in a per-cluster file changes every workload of the app. Wher
 one variant only, the entry's choice replaces the default: a volume defined in the workload replaces
 the default volume of that name, and `strategy.type: Recreate` drops `rollingUpdate`. What the API
 would reject fails the render instead: a probe with two handlers, a request above its limit, a mount
-of a deleted volume, a container or port name used twice, two ports on the same Service port.
+of a deleted volume or without `mountPath`, two mounts on one path, a container or port name used
+twice, two ports on the same Service port.
 Quote numbers in `env`. The Services carry the ports of the containers and of native sidecars
 (`initContainers` with `restartPolicy: Always`), never those of run-once init containers.
 
@@ -171,6 +172,38 @@ Built in by default:
 
 The selector labels are `app.kubernetes.io/name: <workload>` and `app.kubernetes.io/instance: <release>`;
 a Deployment selector is immutable, so renaming a workload replaces it.
+
+### Volumes
+
+A workload mounts a claim created elsewhere, e.g. by the storage app, by its name. Mounts are keyed
+by their own name: `volume` picks the volume (default: the key), so one volume can be mounted at
+several paths, one `subPath` each, in any container of the pod:
+
+```yaml
+workloads:
+  jellyfin:
+    volumes:
+      media:
+        existingClaim: media      # = persistentVolumeClaim: {claimName: media}
+      cache:
+        emptyDir: {}              # any other source is passed through
+    containers:
+      jellyfin:
+        volumeMounts:
+          movies:
+            volume: media         # default: the key, movies
+            mountPath: /movies
+            subPath: movies
+          tv:
+            volume: media
+            mountPath: /tv
+            subPath: tv
+          cache:
+            mountPath: /cache
+```
+
+A claim is namespaced: the pod mounts the claim of that name in its own namespace, which the storage
+app creates there (see below).
 
 ### Namespace quotas
 
@@ -234,7 +267,7 @@ or removing the entry never deletes the data, nor a namespace with everything in
 | defaults.container.probes | object | `{"liveness":{"failureThreshold":3,"periodSeconds":10,"timeoutSeconds":1},"readiness":{"failureThreshold":3,"periodSeconds":10,"timeoutSeconds":1},"startup":{"failureThreshold":30,"periodSeconds":5}}` | Probes. Without a handler (`httpGet`, `tcpSocket`, `exec`, `grpc`), a probe checks the container's first TCP port in name order, and is left out when the container has none. `enabled: false` or `null` removes one. A probe has one handler: a second one fails the render. |
 | defaults.container.resources | object | `{"limits":{"cpu":"500m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}` | Requests and limits. The memory limit bounds a leak, the CPU limit a runaway (`limits.cpu: null` removes it, to avoid CPU throttling). A request above its limit fails the render: raise both together. |
 | defaults.container.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsNonRoot":true}` | Container securityContext: non-root, no privilege escalation, read-only root filesystem, every capability dropped. |
-| defaults.container.volumeMounts | object | `{"tmp":{"mountPath":"/tmp"}}` | Volume mounts keyed by volume name, fields passed through. |
+| defaults.container.volumeMounts | object | `{"tmp":{"mountPath":"/tmp"}}` | Volume mounts keyed by mount name, fields passed through. `volume` picks the volume (default: the key), so a volume can be mounted at several paths, one `subPath` each. `mountPath` is required. |
 | defaults.limitRange.limits | object | `{"Container":{"default":{"cpu":"500m","memory":"256Mi"},"defaultRequest":{"cpu":"50m","memory":"64Mi"}}}` | Limits keyed by type (`Container`, `Pod`, `PersistentVolumeClaim`), fields passed through. The defaults apply to containers without resources, which a ResourceQuota on requests and limits would reject. |
 | defaults.namespace.annotations | object | `{"argocd.argoproj.io/sync-options":"Delete=false,Prune=false"}` | Annotations. Argo CD never deletes nor prunes a namespace, which would delete everything in it. |
 | defaults.namespace.labels | object | `{}` | Labels, on top of the common labels, e.g. Pod Security admission. |
@@ -280,7 +313,7 @@ or removing the entry never deletes the data, nor a namespace with everything in
 | defaults.workload.terminationGracePeriodSeconds | int | `30` | Seconds between SIGTERM and SIGKILL. |
 | defaults.workload.tolerations | list | `[]` | Tolerations of the pods. |
 | defaults.workload.topologySpreadConstraints | object | `{"nodes":{"matchLabelKeys":["pod-template-hash"],"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"}}` | topologySpreadConstraints keyed by any name. Without a `labelSelector`, each one selects the workload's pods; `matchLabelKeys` counts only the pods of the current rollout. |
-| defaults.workload.volumes | object | `{"tmp":{"emptyDir":{}}}` | Pod volumes keyed by name, fields passed through. `tmp` backs the writable `/tmp` of a read-only root filesystem. A volume the workload defines replaces the default of the same name (a volume has one source). Deleting one fails the render while a container still mounts it. |
+| defaults.workload.volumes | object | `{"tmp":{"emptyDir":{}}}` | Pod volumes keyed by name, fields passed through. `tmp` backs the writable `/tmp` of a read-only root filesystem. A volume the workload defines replaces the default of the same name (a volume has one source). Deleting one fails the render while a container still mounts it. `existingClaim: <name>` mounts a claim created elsewhere, by name. |
 | global.baseDomain | string | `""` | Base domain of derived hosts. Required when an IngressRoute derives its host. |
 | global.cluster | string | `""` | Cluster name. Required when an IngressRoute derives its host (`<name>.<cluster>.<baseDomain>`). Argo CD sets it from the ApplicationSet. |
 | global.ingressClassName | string | `"traefik-internal"` | IngressClass of every IngressRoute without its own. Exposing a route on another Traefik instance (`traefik-external`) is always an explicit line. |
