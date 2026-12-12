@@ -29,12 +29,235 @@
     "alertRules": {
       "type": "object",
       "additionalProperties": { "$ref": "#/definitions/alertRule" }
+    },
+    "workloads": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/workload" }
+    },
+    "defaults": {
+      "type": "object",
+      "description": "Defaults every entry of its kind is deep-merged onto.",
+      "additionalProperties": false,
+      "properties": {
+        "workload": { "$ref": "#/definitions/workload" },
+        "container": { "$ref": "#/definitions/container" },
+        "port": { "$ref": "#/definitions/port" },
+        "service": { "$ref": "#/definitions/extraService" }
+      }
     }
   },
   "definitions": {
     "enabled": {
       "type": "boolean",
       "description": "false skips the entry without deleting it."
+    },
+    "string": { "type": ["string", "null"] },
+    "boolean": { "type": ["boolean", "null"] },
+    "integer": { "type": ["integer", "null"], "minimum": 0 },
+    "object": { "type": ["object", "null"] },
+    "array": { "type": ["array", "null"] },
+    "stringArray": { "type": ["array", "null"], "items": { "type": "string" } },
+    "stringMap": {
+      "type": ["object", "null"],
+      "additionalProperties": { "type": ["string", "null"] }
+    },
+    "objectMap": {
+      "type": ["object", "null"],
+      "description": "Keyed by name; the fields of an entry are passed through.",
+      "additionalProperties": { "type": ["object", "null"] }
+    },
+    "intOrString": { "type": ["integer", "string", "null"] },
+    "quantities": {
+      "type": ["object", "null"],
+      "additionalProperties": { "type": ["string", "number", "null"] }
+    },
+    "workload": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "replicas": { "$ref": "#/definitions/integer" },
+        "revisionHistoryLimit": { "$ref": "#/definitions/integer" },
+        "strategy": { "$ref": "#/definitions/object" },
+        "annotations": { "$ref": "#/definitions/stringMap" },
+        "podLabels": { "$ref": "#/definitions/stringMap" },
+        "podAnnotations": { "$ref": "#/definitions/stringMap" },
+        "imagePullSecrets": { "$ref": "#/definitions/stringArray" },
+        "serviceAccount": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "create": { "$ref": "#/definitions/boolean" },
+            "name": { "$ref": "#/definitions/string" },
+            "annotations": { "$ref": "#/definitions/stringMap" },
+            "automountToken": { "$ref": "#/definitions/boolean" }
+          }
+        },
+        "podSecurityContext": { "$ref": "#/definitions/object" },
+        "enableServiceLinks": { "$ref": "#/definitions/boolean" },
+        "terminationGracePeriodSeconds": { "$ref": "#/definitions/integer" },
+        "priorityClassName": { "$ref": "#/definitions/string" },
+        "nodeSelector": { "$ref": "#/definitions/stringMap" },
+        "tolerations": { "$ref": "#/definitions/array" },
+        "dnsConfig": { "$ref": "#/definitions/object" },
+        "hostAliases": { "$ref": "#/definitions/array" },
+        "affinity": { "$ref": "#/definitions/object" },
+        "podAntiAffinity": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["soft", "hard", "none", null] },
+            "topologyKey": { "$ref": "#/definitions/string" },
+            "weight": { "type": ["integer", "null"], "minimum": 1, "maximum": 100 }
+          }
+        },
+        "topologySpreadConstraints": { "$ref": "#/definitions/objectMap" },
+        "volumes": { "$ref": "#/definitions/objectMap" },
+        "containers": {
+          "type": ["object", "null"],
+          "additionalProperties": { "$ref": "#/definitions/container" }
+        },
+        "initContainers": {
+          "type": ["object", "null"],
+          "additionalProperties": { "$ref": "#/definitions/container" }
+        },
+        "service": { "$ref": "#/definitions/service" },
+        "extraServices": {
+          "type": ["object", "null"],
+          "additionalProperties": { "$ref": "#/definitions/extraService" }
+        },
+        "podDisruptionBudget": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "$ref": "#/definitions/enabled" },
+            "maxUnavailable": { "$ref": "#/definitions/intOrString" },
+            "minAvailable": { "$ref": "#/definitions/intOrString" },
+            "unhealthyPodEvictionPolicy": { "enum": ["IfHealthyBudget", "AlwaysAllow", null] }
+          }
+        }
+      }
+    },
+    "container": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "image": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "repository": { "$ref": "#/definitions/string" },
+            "tag": {
+              "type": ["string", "null"],
+              "description": "A string, so 1.10 is never read as 1.1. latest is rejected: pin a version.",
+              "not": { "const": "latest" }
+            },
+            "digest": { "type": ["string", "null"], "pattern": "^(sha256:[a-f0-9]{64})?$" },
+            "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never", null] }
+          }
+        },
+        "command": { "$ref": "#/definitions/stringArray" },
+        "args": { "$ref": "#/definitions/stringArray" },
+        "workingDir": { "$ref": "#/definitions/string" },
+        "env": {
+          "type": ["object", "null"],
+          "description": "Keyed by variable name: a scalar becomes value, a map is passed through.",
+          "additionalProperties": { "type": ["string", "number", "boolean", "object", "null"] }
+        },
+        "envFrom": { "$ref": "#/definitions/array" },
+        "ports": {
+          "type": ["object", "null"],
+          "propertyNames": { "maxLength": 15, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+          "additionalProperties": { "$ref": "#/definitions/port" }
+        },
+        "probes": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "startup": { "$ref": "#/definitions/probe" },
+            "liveness": { "$ref": "#/definitions/probe" },
+            "readiness": { "$ref": "#/definitions/probe" }
+          }
+        },
+        "resources": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "requests": { "$ref": "#/definitions/quantities" },
+            "limits": { "$ref": "#/definitions/quantities" }
+          }
+        },
+        "securityContext": { "$ref": "#/definitions/object" },
+        "volumeMounts": { "$ref": "#/definitions/objectMap" },
+        "lifecycle": { "$ref": "#/definitions/object" },
+        "restartPolicy": {
+          "description": "Init containers only: Always makes a native sidecar.",
+          "enum": ["Always", null]
+        }
+      }
+    },
+    "port": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "containerPort": { "type": ["integer", "null"], "minimum": 1, "maximum": 65535 },
+        "protocol": { "enum": ["TCP", "UDP", "SCTP", null] },
+        "expose": { "$ref": "#/definitions/boolean" },
+        "servicePort": { "type": ["integer", "null"], "minimum": 1, "maximum": 65535 },
+        "appProtocol": { "$ref": "#/definitions/string" }
+      }
+    },
+    "probe": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "httpGet": { "$ref": "#/definitions/object" },
+        "tcpSocket": { "$ref": "#/definitions/object" },
+        "exec": { "$ref": "#/definitions/object" },
+        "grpc": { "$ref": "#/definitions/object" },
+        "initialDelaySeconds": { "$ref": "#/definitions/integer" },
+        "periodSeconds": { "$ref": "#/definitions/integer" },
+        "timeoutSeconds": { "$ref": "#/definitions/integer" },
+        "successThreshold": { "$ref": "#/definitions/integer" },
+        "failureThreshold": { "$ref": "#/definitions/integer" },
+        "terminationGracePeriodSeconds": { "$ref": "#/definitions/integer" }
+      }
+    },
+    "service": {
+      "type": ["object", "null"],
+      "description": "The workload's own Service: its ports are the exposed container ports.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer", null] },
+        "annotations": { "$ref": "#/definitions/stringMap" },
+        "clusterIP": { "$ref": "#/definitions/string" },
+        "sessionAffinity": { "enum": ["None", "ClientIP", null] },
+        "externalTrafficPolicy": { "enum": ["Cluster", "Local", null] },
+        "internalTrafficPolicy": { "enum": ["Cluster", "Local", null] },
+        "loadBalancerClass": { "$ref": "#/definitions/string" },
+        "publishNotReadyAddresses": { "$ref": "#/definitions/boolean" }
+      }
+    },
+    "extraService": {
+      "type": ["object", "null"],
+      "description": "A Service of a set of the workload's ports, listed by port name.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "ports": { "$ref": "#/definitions/stringArray" },
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer", null] },
+        "annotations": { "$ref": "#/definitions/stringMap" },
+        "clusterIP": { "$ref": "#/definitions/string" },
+        "sessionAffinity": { "enum": ["None", "ClientIP", null] },
+        "externalTrafficPolicy": { "enum": ["Cluster", "Local", null] },
+        "internalTrafficPolicy": { "enum": ["Cluster", "Local", null] },
+        "loadBalancerClass": { "$ref": "#/definitions/string" },
+        "publishNotReadyAddresses": { "$ref": "#/definitions/boolean" }
+      }
     },
     "ingressRoute": {
       "type": ["object", "null"],
