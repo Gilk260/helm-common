@@ -128,6 +128,7 @@ defaults:
     # writable `/tmp` of a read-only root filesystem. A volume the workload
     # defines replaces the default of the same name (a volume has one source).
     # Deleting one fails the render while a container still mounts it.
+    # `existingClaim: <name>` mounts a claim created elsewhere, by name.
     volumes:
       tmp:
         emptyDir: {}
@@ -212,7 +213,9 @@ defaults:
       readOnlyRootFilesystem: true
       capabilities:
         drop: [ALL]
-    # -- Volume mounts keyed by volume name, fields passed through.
+    # -- Volume mounts keyed by mount name, fields passed through. `volume`
+    # picks the volume (default: the key), so a volume can be mounted at
+    # several paths, one `subPath` each. `mountPath` is required.
     volumeMounts:
       tmp:
         mountPath: /tmp

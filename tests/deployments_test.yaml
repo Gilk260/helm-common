@@ -710,6 +710,163 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].volumeMounts
 
+  - it: mounts an existing claim by name, at one path per container
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: media
+          containers:
+            ntfy:
+              volumeMounts:
+                media:
+                  mountPath: /media
+                  readOnly: true
+            sidecar:
+              image:
+                repository: busybox
+                tag: "1.37"
+              volumeMounts:
+                media:
+                  mountPath: /data
+                  subPath: library
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: media
+              persistentVolumeClaim:
+                claimName: media
+            - name: tmp
+              emptyDir: {}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: media
+              mountPath: /media
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      - equal:
+          path: spec.template.spec.containers[1].volumeMounts
+          value:
+            - name: media
+              mountPath: /data
+              subPath: library
+            - name: tmp
+              mountPath: /tmp
+
+  - it: mounts one volume at several paths, one subPath each
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: shared-media
+          containers:
+            ntfy:
+              volumeMounts:
+                movies:
+                  volume: media
+                  mountPath: /movies
+                  subPath: movies
+                tv:
+                  volume: media
+                  mountPath: /tv
+                  subPath: tv
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0]
+          value:
+            name: media
+            persistentVolumeClaim:
+              claimName: shared-media
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: media
+              mountPath: /movies
+              subPath: movies
+            - name: tmp
+              mountPath: /tmp
+            - name: media
+              mountPath: /tv
+              subPath: tv
+
+  - it: replaces a default volume with an existing claim
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            tmp:
+              existingClaim: ntfy-tmp
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              persistentVolumeClaim:
+                claimName: ntfy-tmp
+
+  - it: fails on an existing claim with a second source
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: media
+              emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.volumes.media sets existingClaim and emptyDir; a volume has one source"
+
+  - it: fails on a mount of a volume the workload does not define
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              volumeMounts:
+                movies:
+                  volume: media
+                  mountPath: /movies
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.volumeMounts.movies mounts no volume of the workload: add volumes.media, or remove"
+
+  - it: fails on a mount without mountPath
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: media
+          containers:
+            ntfy:
+              volumeMounts:
+                media:
+                  readOnly: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.volumeMounts.media.mountPath is required"
+
+  - it: fails on two mounts at the same path in a container
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: media
+          containers:
+            ntfy:
+              volumeMounts:
+                media:
+                  mountPath: /tmp
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.volumeMounts.tmp: mountPath /tmp is also used by volumeMounts.media; mount paths are unique"
+
   - it: fails on a probe with two handlers
     set:
       defaults:

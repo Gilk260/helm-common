@@ -255,6 +255,22 @@ tests:
     asserts:
       - notFailedTemplate: {}
 
+  - it: rejects an empty existingClaim
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: ""
+          containers:
+            ntfy:
+              image:
+                repository: nginx
+                tag: "1.27"
+    asserts:
+      - failedTemplate:
+          errorPattern: "existingClaim"
+
   - it: rejects an unquoted number in env
     set:
       workloads:

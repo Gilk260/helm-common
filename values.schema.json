@@ -116,6 +116,37 @@
       "description": "Keyed by name; the fields of an entry are passed through.",
       "additionalProperties": { "type": ["object", "null"] }
     },
+    "volumes": {
+      "type": ["object", "null"],
+      "description": "Pod volumes keyed by name; the fields of an entry are passed through.",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "properties": {
+          "existingClaim": {
+            "description": "Name of a PersistentVolumeClaim created elsewhere, in the namespace of the pod. Replaces any other source.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "volumeMounts": {
+      "type": ["object", "null"],
+      "description": "Volume mounts keyed by mount name; the fields of an entry are passed through.",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "properties": {
+          "volume": {
+            "description": "Volume of the workload to mount. Default: the key of the mount.",
+            "type": ["string", "null"],
+            "minLength": 1
+          },
+          "mountPath": { "type": ["string", "null"] },
+          "subPath": { "$ref": "#/definitions/string" },
+          "readOnly": { "$ref": "#/definitions/boolean" }
+        }
+      }
+    },
     "intOrString": { "type": ["integer", "string", "null"] },
     "quantities": {
       "type": ["object", "null"],
@@ -162,7 +193,7 @@
           }
         },
         "topologySpreadConstraints": { "$ref": "#/definitions/objectMap" },
-        "volumes": { "$ref": "#/definitions/objectMap" },
+        "volumes": { "$ref": "#/definitions/volumes" },
         "containers": {
           "type": ["object", "null"],
           "additionalProperties": { "$ref": "#/definitions/container" }
@@ -239,7 +270,7 @@
           }
         },
         "securityContext": { "$ref": "#/definitions/object" },
-        "volumeMounts": { "$ref": "#/definitions/objectMap" },
+        "volumeMounts": { "$ref": "#/definitions/volumeMounts" },
         "lifecycle": { "$ref": "#/definitions/object" },
         "restartPolicy": {
           "description": "Init containers only: Always makes a native sidecar.",

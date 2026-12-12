@@ -48,7 +48,21 @@ Called with (dict "root" $ "name" key "values" entry "out" dict); renders nothin
 {{- $volumes := dict }}
 {{- range $vname, $volume := $w.volumes }}
 {{- if include "common.enabled" $volume }}
-{{- $_ := set $volumes $vname (omit $volume "enabled") }}
+{{- $volume = omit $volume "enabled" }}
+{{- /* existingClaim: a claim created elsewhere, e.g. by the storage app, mounted by name. */}}
+{{- if hasKey $volume "existingClaim" }}
+{{- if not (kindIs "string" $volume.existingClaim) }}
+{{- fail (printf "%s.volumes.%s.existingClaim is the name of a PersistentVolumeClaim" $where $vname) }}
+{{- end }}
+{{- if not $volume.existingClaim }}
+{{- fail (printf "%s.volumes.%s.existingClaim is empty: name the claim, or remove the volume with null" $where $vname) }}
+{{- end }}
+{{- with omit $volume "existingClaim" }}
+{{- fail (printf "%s.volumes.%s sets existingClaim and %s; a volume has one source" $where $vname (keys . | sortAlpha | join ", ")) }}
+{{- end }}
+{{- $volume = dict "persistentVolumeClaim" (dict "claimName" $volume.existingClaim) }}
+{{- end }}
+{{- $_ := set $volumes $vname $volume }}
 {{- end }}
 {{- end }}
 {{- $_ = set $w "volumes" $volumes }}
@@ -62,11 +76,31 @@ Called with (dict "root" $ "name" key "values" entry "out" dict); renders nothin
 {{- fail (printf "%s: container name %s is used in both containers and initContainers; names are unique in a pod" $where $cname) }}
 {{- end }}
 {{- $_ := set $containerNames $cname $field }}
+{{- /* A mount is keyed by its own name; volume (default: the key) picks the volume,
+so one volume can be mounted at several paths, e.g. one subPath each. */}}
+{{- $mounts := dict }}
+{{- $mountPaths := dict }}
 {{- range $mname, $mount := $c.volumeMounts }}
-{{- if and (include "common.enabled" $mount) (not (hasKey $volumes $mname)) }}
-{{- fail (printf "%s.%s.%s.volumeMounts.%s mounts no volume of the workload: add volumes.%s, or remove the mount with null" $where $field $cname $mname $mname) }}
+{{- if include "common.enabled" $mount }}
+{{- $mwhere := printf "%s.%s.%s.volumeMounts.%s" $where $field $cname $mname }}
+{{- $vname := $mount.volume | default $mname }}
+{{- if not (kindIs "string" $vname) }}
+{{- fail (printf "%s.volume is the name of a volume of the workload" $mwhere) }}
+{{- end }}
+{{- if not (hasKey $volumes $vname) }}
+{{- fail (printf "%s mounts no volume of the workload: add volumes.%s, or remove the mount with null" $mwhere $vname) }}
+{{- end }}
+{{- if not $mount.mountPath }}
+{{- fail (printf "%s.mountPath is required" $mwhere) }}
+{{- end }}
+{{- if hasKey $mountPaths (toString $mount.mountPath) }}
+{{- fail (printf "%s: mountPath %s is also used by volumeMounts.%s; mount paths are unique in a container" $mwhere $mount.mountPath (get $mountPaths (toString $mount.mountPath))) }}
+{{- end }}
+{{- $_ := set $mountPaths (toString $mount.mountPath) $mname }}
+{{- $_ := set $mounts $mname (merge (dict "name" $vname) (omit $mount "enabled" "volume" "name")) }}
 {{- end }}
 {{- end }}
+{{- $_ := set $c "volumeMounts" $mounts }}
 {{- $ports := dict }}
 {{- $_ := include "common.mergeEntries" (dict "entries" $c.ports "defaults" $defaults.port "out" $ports) }}
 {{- range $pname, $port := $ports }}
@@ -214,10 +248,9 @@ Called with (dict "where" path "name" key "container" merged-container "init" bo
 {{- end }}
 {{- end }}
 {{- $mounts := list }}
+{{- /* Resolved by common.workload: enabled, keyed by mount, name set to the volume. */}}
 {{- range $mname, $mount := $c.volumeMounts }}
-{{- if include "common.enabled" $mount }}
-{{- $mounts = append $mounts (merge (dict "name" $mname) (omit $mount "enabled")) }}
-{{- end }}
+{{- $mounts = append $mounts $mount }}
 {{- end }}
 {{- with $mounts }}
 {{- $_ := set $spec "volumeMounts" . }}
