@@ -154,7 +154,15 @@ workloads:
 Each workload is deep-merged onto `defaults.workload`, each container and init container onto
 `defaults.container`, each port onto `defaults.port`, each Service onto `defaults.service`. Maps merge
 key by key, lists and scalars replace, `false` and `0` override a default and `null` deletes one.
-Setting `defaults` in a per-cluster file changes every workload of the app. Built in by default:
+Setting `defaults` in a per-cluster file changes every workload of the app. Where Kubernetes allows
+one variant only, the entry's choice replaces the default: a volume defined in the workload replaces
+the default volume of that name, and `strategy.type: Recreate` drops `rollingUpdate`. What the API
+would reject fails the render instead: a probe with two handlers, a request above its limit, a mount
+of a deleted volume, a container or port name used twice, two ports on the same Service port.
+Quote numbers in `env`. The Services carry the ports of the containers and of native sidecars
+(`initContainers` with `restartPolicy: Always`), never those of run-once init containers.
+
+Built in by default:
 
 - **Security**: non-root, `RuntimeDefault` seccomp, no privilege escalation, read-only root filesystem
   with a writable `emptyDir` on `/tmp`, every capability dropped, no API token, no service links.

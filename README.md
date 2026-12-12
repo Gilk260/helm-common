@@ -152,7 +152,15 @@ workloads:
 Each workload is deep-merged onto `defaults.workload`, each container and init container onto
 `defaults.container`, each port onto `defaults.port`, each Service onto `defaults.service`. Maps merge
 key by key, lists and scalars replace, `false` and `0` override a default and `null` deletes one.
-Setting `defaults` in a per-cluster file changes every workload of the app. Built in by default:
+Setting `defaults` in a per-cluster file changes every workload of the app. Where Kubernetes allows
+one variant only, the entry's choice replaces the default: a volume defined in the workload replaces
+the default volume of that name, and `strategy.type: Recreate` drops `rollingUpdate`. What the API
+would reject fails the render instead: a probe with two handlers, a request above its limit, a mount
+of a deleted volume, a container or port name used twice, two ports on the same Service port.
+Quote numbers in `env`. The Services carry the ports of the containers and of native sidecars
+(`initContainers` with `restartPolicy: Always`), never those of run-once init containers.
+
+Built in by default:
 
 - **Security**: non-root, `RuntimeDefault` seccomp, no privilege escalation, read-only root filesystem
   with a writable `emptyDir` on `/tmp`, every capability dropped, no API token, no service links.
@@ -191,7 +199,7 @@ limitRanges:
 | alertRules | object | `{}` | VictoriaMetrics `VMRule`s, keyed by resource name, with groups keyed by group name and alerts keyed by alert name. See [Alert rules](#alert-rules). |
 | defaults.container.args | list | `[]` | Arguments. |
 | defaults.container.command | list | `[]` | Entrypoint override. |
-| defaults.container.env | object | `{}` | Environment variables keyed by name: a scalar becomes `value`, a map is passed through (`valueFrom`). Rendered in name order. |
+| defaults.container.env | object | `{}` | Environment variables keyed by name: a string or boolean becomes `value`, a map is passed through (`valueFrom`). Quote numbers. Rendered in name order. |
 | defaults.container.envFrom | list | `[]` | envFrom, passed through. |
 | defaults.container.image.digest | string | `""` | Image digest (`sha256:...`), appended after the tag. |
 | defaults.container.image.pullPolicy | string | `"IfNotPresent"` | imagePullPolicy. |
@@ -199,8 +207,8 @@ limitRanges:
 | defaults.container.image.tag | string | `""` | Image tag. A tag or a digest is required; `latest` is rejected. |
 | defaults.container.lifecycle | object | `{}` | lifecycle hooks, passed through. |
 | defaults.container.ports | object | `{}` | Ports keyed by port name (15 characters at most), each deep-merged onto `defaults.port`. `containerPort` is required. |
-| defaults.container.probes | object | `{"liveness":{"failureThreshold":3,"periodSeconds":10,"timeoutSeconds":1},"readiness":{"failureThreshold":3,"periodSeconds":10,"timeoutSeconds":1},"startup":{"failureThreshold":30,"periodSeconds":5}}` | Probes. Without a handler (`httpGet`, `tcpSocket`, `exec`, `grpc`), a probe checks the container's first TCP port in name order, and is left out when the container has none. `enabled: false` or `null` removes one. |
-| defaults.container.resources | object | `{"limits":{"cpu":"500m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}` | Requests and limits. The memory limit bounds a leak, the CPU limit a runaway (`limits.cpu: null` removes it, to avoid CPU throttling). |
+| defaults.container.probes | object | `{"liveness":{"failureThreshold":3,"periodSeconds":10,"timeoutSeconds":1},"readiness":{"failureThreshold":3,"periodSeconds":10,"timeoutSeconds":1},"startup":{"failureThreshold":30,"periodSeconds":5}}` | Probes. Without a handler (`httpGet`, `tcpSocket`, `exec`, `grpc`), a probe checks the container's first TCP port in name order, and is left out when the container has none. `enabled: false` or `null` removes one. A probe has one handler: a second one fails the render. |
+| defaults.container.resources | object | `{"limits":{"cpu":"500m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}` | Requests and limits. The memory limit bounds a leak, the CPU limit a runaway (`limits.cpu: null` removes it, to avoid CPU throttling). A request above its limit fails the render: raise both together. |
 | defaults.container.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsNonRoot":true}` | Container securityContext: non-root, no privilege escalation, read-only root filesystem, every capability dropped. |
 | defaults.container.volumeMounts | object | `{"tmp":{"mountPath":"/tmp"}}` | Volume mounts keyed by volume name, fields passed through. |
 | defaults.limitRange.limits | object | `{"Container":{"default":{"cpu":"500m","memory":"256Mi"},"defaultRequest":{"cpu":"50m","memory":"64Mi"}}}` | Limits keyed by type (`Container`, `Pod`, `PersistentVolumeClaim`), fields passed through. The defaults apply to containers without resources, which a ResourceQuota on requests and limits would reject. |
@@ -234,11 +242,11 @@ limitRanges:
 | defaults.workload.serviceAccount.automountToken | bool | `false` | Mount an API token in the pods. Only apps that call the API need one. |
 | defaults.workload.serviceAccount.create | bool | `true` | Create a ServiceAccount named `name`, or the workload name. |
 | defaults.workload.serviceAccount.name | string | `""` | ServiceAccount name. With `create: false`, an existing one; empty uses the namespace's `default`. |
-| defaults.workload.strategy | object | `{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"}` | Rollout: never below the desired count, one extra pod at a time. |
+| defaults.workload.strategy | object | `{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"}` | Rollout: never below the desired count, one extra pod at a time. `type: Recreate` drops `rollingUpdate`. |
 | defaults.workload.terminationGracePeriodSeconds | int | `30` | Seconds between SIGTERM and SIGKILL. |
 | defaults.workload.tolerations | list | `[]` | Tolerations of the pods. |
 | defaults.workload.topologySpreadConstraints | object | `{"nodes":{"matchLabelKeys":["pod-template-hash"],"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"}}` | topologySpreadConstraints keyed by any name. Without a `labelSelector`, each one selects the workload's pods; `matchLabelKeys` counts only the pods of the current rollout. |
-| defaults.workload.volumes | object | `{"tmp":{"emptyDir":{}}}` | Pod volumes keyed by name, fields passed through. `tmp` backs the writable `/tmp` of a read-only root filesystem. |
+| defaults.workload.volumes | object | `{"tmp":{"emptyDir":{}}}` | Pod volumes keyed by name, fields passed through. `tmp` backs the writable `/tmp` of a read-only root filesystem. A volume the workload defines replaces the default of the same name (a volume has one source). Deleting one fails the render while a container still mounts it. |
 | global.baseDomain | string | `""` | Base domain of derived hosts. Required when an IngressRoute derives its host. |
 | global.cluster | string | `""` | Cluster name. Required when an IngressRoute derives its host (`<name>.<cluster>.<baseDomain>`). Argo CD sets it from the ApplicationSet. |
 | global.ingressClassName | string | `"traefik-internal"` | IngressClass of every IngressRoute without its own. Exposing a route on another Traefik instance (`traefik-external`) is always an explicit line. |
