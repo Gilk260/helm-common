@@ -1,0 +1,14 @@
+{{- $quotas := dict }}
+{{- $_ := include "common.mergeEntries" (dict "entries" .Values.resourceQuotas "defaults" .Values.defaults.resourceQuota "out" $quotas) }}
+{{- range $name, $spec := $quotas }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "common.labels" $ | nindent 4 }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}

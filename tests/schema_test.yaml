@@ -5,6 +5,8 @@ templates:
   - scrapes.yaml
   - alertrules.yaml
   - deployments.yaml
+  - resourcequotas.yaml
+  - limitranges.yaml
 set:
   global:
     cluster: prod
@@ -195,6 +197,16 @@ tests:
       - failedTemplate:
           errorPattern: "podAntiAffinity/type"
 
+  - it: rejects an unknown LimitRange type
+    set:
+      limitRanges:
+        containers:
+          limits:
+            container: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "container"
+
   - it: rejects an unknown key in defaults
     set:
       defaults:
@@ -233,5 +245,12 @@ tests:
                   cpu: null
               volumeMounts:
                 tmp: null
+      resourceQuotas:
+        gone: null
+        compute:
+          hard:
+            pods: null
+      limitRanges:
+        gone: null
     asserts:
       - notFailedTemplate: {}

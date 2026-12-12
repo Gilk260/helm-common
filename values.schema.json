@@ -34,6 +34,14 @@
       "type": "object",
       "additionalProperties": { "$ref": "#/definitions/workload" }
     },
+    "resourceQuotas": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/resourceQuota" }
+    },
+    "limitRanges": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/limitRange" }
+    },
     "defaults": {
       "type": "object",
       "description": "Defaults every entry of its kind is deep-merged onto.",
@@ -42,7 +50,9 @@
         "workload": { "$ref": "#/definitions/workload" },
         "container": { "$ref": "#/definitions/container" },
         "port": { "$ref": "#/definitions/port" },
-        "service": { "$ref": "#/definitions/extraService" }
+        "service": { "$ref": "#/definitions/extraService" },
+        "resourceQuota": { "$ref": "#/definitions/resourceQuota" },
+        "limitRange": { "$ref": "#/definitions/limitRange" }
       }
     }
   },
@@ -257,6 +267,39 @@
         "internalTrafficPolicy": { "enum": ["Cluster", "Local", null] },
         "loadBalancerClass": { "$ref": "#/definitions/string" },
         "publishNotReadyAddresses": { "$ref": "#/definitions/boolean" }
+      }
+    },
+    "resourceQuota": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "hard": { "$ref": "#/definitions/quantities" },
+        "scopes": { "$ref": "#/definitions/stringArray" },
+        "scopeSelector": { "$ref": "#/definitions/object" }
+      }
+    },
+    "limitRange": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "limits": {
+          "type": ["object", "null"],
+          "propertyNames": { "enum": ["Container", "Pod", "PersistentVolumeClaim"] },
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "$ref": "#/definitions/enabled" },
+              "default": { "$ref": "#/definitions/quantities" },
+              "defaultRequest": { "$ref": "#/definitions/quantities" },
+              "max": { "$ref": "#/definitions/quantities" },
+              "min": { "$ref": "#/definitions/quantities" },
+              "maxLimitRequestRatio": { "$ref": "#/definitions/quantities" }
+            }
+          }
+        }
       }
     },
     "ingressRoute": {

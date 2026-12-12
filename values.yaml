@@ -37,6 +37,14 @@ alertRules: {}
 # See [Workloads](#workloads) for the fields of an entry.
 workloads: {}
 
+# -- `ResourceQuota`s of the release namespace, keyed by name. Each entry is
+# deep-merged onto `defaults.resourceQuota`.
+resourceQuotas: {}
+
+# -- `LimitRange`s of the release namespace, keyed by name. Each entry is
+# deep-merged onto `defaults.limitRange`.
+limitRanges: {}
+
 # Every default of a workload lives here, never in the templates. An entry is
 # deep-merged onto its default: maps merge key by key, lists and scalars
 # replace, `false` and `0` override, and `null` deletes a default (e.g.
@@ -209,3 +217,25 @@ defaults:
     type: ClusterIP
     # -- Annotations of the Service.
     annotations: {}
+
+  resourceQuota:
+    # -- Hard limits of the namespace.
+    hard:
+      requests.cpu: "4"
+      requests.memory: 8Gi
+      limits.cpu: "8"
+      limits.memory: 16Gi
+      pods: "30"
+
+  limitRange:
+    # -- Limits keyed by type (`Container`, `Pod`, `PersistentVolumeClaim`),
+    # fields passed through. The defaults apply to containers without
+    # resources, which a ResourceQuota on requests and limits would reject.
+    limits:
+      Container:
+        defaultRequest:
+          cpu: 50m
+          memory: 64Mi
+        default:
+          cpu: 500m
+          memory: 256Mi
