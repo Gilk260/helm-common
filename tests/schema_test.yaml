@@ -4,6 +4,9 @@ templates:
   - ingressroutes.yaml
   - scrapes.yaml
   - alertrules.yaml
+  - deployments.yaml
+  - resourcequotas.yaml
+  - limitranges.yaml
 set:
   global:
     cluster: prod
@@ -98,3 +101,213 @@ tests:
                 A: null
     asserts:
       - notFailedTemplate: {}
+
+  - it: rejects an unknown key in a workload
+    set:
+      workloads:
+        ntfy:
+          replica: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?replica'?"
+
+  - it: rejects an unknown key in a container
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              imag:
+                repository: nginx
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?imag'?"
+
+  - it: rejects an unknown key in a port
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                http:
+                  port: 80
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?port'?"
+
+  - it: rejects an unknown probe
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              probes:
+                ready: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?ready'?"
+
+  - it: rejects a port name longer than 15 characters
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                http-metrics-long:
+                  containerPort: 9090
+    asserts:
+      - failedTemplate:
+          errorPattern: "http-metrics-long"
+
+  - it: rejects the latest tag
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              image:
+                repository: nginx
+                tag: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: "image/tag"
+
+  - it: rejects a numeric tag, which YAML would turn 1.10 into 1.1
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              image:
+                repository: nginx
+                tag: 1.27
+    asserts:
+      - failedTemplate:
+          errorPattern: "image/tag"
+
+  - it: rejects an unknown anti-affinity type
+    set:
+      workloads:
+        ntfy:
+          podAntiAffinity:
+            type: preferred
+    asserts:
+      - failedTemplate:
+          errorPattern: "podAntiAffinity/type"
+
+  - it: rejects an unknown LimitRange type
+    set:
+      limitRanges:
+        containers:
+          limits:
+            container: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "container"
+
+  - it: rejects an unknown key in defaults
+    set:
+      defaults:
+        containers: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?containers'?"
+
+  - it: accepts null at every level of a workload, to delete a default
+    set:
+      workloads:
+        gone: null
+        ntfy:
+          replicas: null
+          topologySpreadConstraints:
+            nodes: null
+          volumes:
+            tmp: null
+          podDisruptionBudget:
+            maxUnavailable: null
+            minAvailable: 1
+          containers:
+            gone: null
+            ntfy:
+              image:
+                repository: nginx
+                tag: "1.27"
+              ports:
+                gone: null
+              env:
+                GONE: null
+              probes:
+                startup: null
+              resources:
+                limits:
+                  cpu: null
+              volumeMounts:
+                tmp: null
+      resourceQuotas:
+        gone: null
+        compute:
+          hard:
+            pods: null
+      limitRanges:
+        gone: null
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects an empty existingClaim
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: ""
+          containers:
+            ntfy:
+              image:
+                repository: nginx
+                tag: "1.27"
+    asserts:
+      - failedTemplate:
+          errorPattern: "existingClaim"
+
+  - it: rejects an unquoted number in env
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              env:
+                NTFY_CACHE_SIZE: 1000000
+    asserts:
+      - failedTemplate:
+          errorPattern: "env/NTFY_CACHE_SIZE"
+
+  - it: rejects an unknown key in a PersistentVolumeClaim
+    set:
+      persistentVolumeClaims:
+        media:
+          storage: 1Gi
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?storage'?"
+
+  - it: rejects an unknown access mode
+    set:
+      persistentVolumeClaims:
+        media:
+          size: 1Gi
+          accessModes: [RWX]
+    asserts:
+      - failedTemplate:
+          errorPattern: "accessModes"
+
+  - it: rejects an unknown key in a Namespace
+    set:
+      namespaces:
+        media:
+          label:
+            a: b
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?label'?"

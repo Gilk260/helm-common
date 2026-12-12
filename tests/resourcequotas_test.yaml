@@ -1,0 +1,72 @@
+---
+suite: ResourceQuota
+templates:
+  - resourcequotas.yaml
+release:
+  name: ntfy-prod
+  namespace: ntfy
+
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an entry with the default hard limits
+    set:
+      resourceQuotas:
+        compute: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ResourceQuota
+      - equal:
+          path: metadata.name
+          value: compute
+      - equal:
+          path: metadata.namespace
+          value: ntfy
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: ntfy-prod
+      - equal:
+          path: spec
+          value:
+            hard:
+              requests.cpu: "4"
+              requests.memory: 8Gi
+              limits.cpu: "8"
+              limits.memory: 16Gi
+              pods: "30"
+
+  - it: changes, adds and deletes hard limits, and passes scopes through
+    set:
+      resourceQuotas:
+        compute:
+          hard:
+            pods: "10"
+            limits.cpu: null
+            services.loadbalancers: "0"
+          scopes: [NotBestEffort]
+    asserts:
+      - equal:
+          path: spec
+          value:
+            hard:
+              requests.cpu: "4"
+              requests.memory: 8Gi
+              limits.memory: 16Gi
+              pods: "10"
+              services.loadbalancers: "0"
+            scopes: [NotBestEffort]
+
+  - it: skips an entry with enabled false or null
+    set:
+      resourceQuotas:
+        compute:
+          enabled: false
+        other: null
+    asserts:
+      - hasDocuments:
+          count: 0

@@ -1,0 +1,24 @@
+{{- range $name, $values := .Values.workloads }}
+{{- if include "common.enabled" $values }}
+{{- $w := dict }}
+{{- $_ := include "common.workload" (dict "root" $ "name" $name "values" $values "out" $w) }}
+{{- $pdb := $w.podDisruptionBudget }}
+{{- if include "common.enabled" $pdb }}
+{{- $spec := omit $pdb "enabled" }}
+{{- if include "common.isSet" $spec.minAvailable }}
+{{- $spec = omit $spec "maxUnavailable" }}
+{{- end }}
+{{- $_ = set $spec "selector" (dict "matchLabels" (include "common.selectorLabels" (dict "root" $ "name" $name) | fromYaml)) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "common.workloadLabels" (dict "root" $ "name" $name) | nindent 4 }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end }}

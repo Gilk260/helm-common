@@ -1,0 +1,75 @@
+{{- range $name, $values := .Values.workloads }}
+{{- if include "common.enabled" $values }}
+{{- $where := printf "workloads.%s" $name }}
+{{- $w := dict }}
+{{- $_ := include "common.workload" (dict "root" $ "name" $name "values" $values "out" $w) }}
+{{- /* Every port of the running pod, as a Service port, keyed by port name:
+those of the containers and of the native sidecars, not of run-once init containers. */}}
+{{- $all := dict }}
+{{- $exposed := list }}
+{{- range $field := list "initContainers" "containers" }}
+{{- range $cname, $c := get $w $field }}
+{{- if or (eq $field "containers") (eq (toString $c.restartPolicy) "Always") }}
+{{- range $pname, $port := $c.ports }}
+{{- $item := dict "name" $pname "port" ($port.servicePort | default $port.containerPort) "targetPort" $pname }}
+{{- range $field := list "protocol" "appProtocol" }}
+{{- with get $port $field }}
+{{- $_ := set $item $field . }}
+{{- end }}
+{{- end }}
+{{- $_ := set $all $pname $item }}
+{{- if $port.expose }}
+{{- $exposed = append $exposed $pname }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $services := dict }}
+{{- if and (include "common.enabled" $w.service) $exposed }}
+{{- $_ := set $services $name (merge (dict "ports" (sortAlpha $exposed)) (omit $w.service "enabled")) }}
+{{- end }}
+{{- range $sname, $service := $w.extraServices }}
+{{- if hasKey $services $sname }}
+{{- fail (printf "%s.extraServices.%s: the workload's own Service has this name" $where $sname) }}
+{{- end }}
+{{- if not $service.ports }}
+{{- fail (printf "%s.extraServices.%s.ports needs at least one port name" $where $sname) }}
+{{- end }}
+{{- $_ := set $services $sname $service }}
+{{- end }}
+{{- range $sname, $service := $services }}
+{{- $ports := list }}
+{{- $numbers := dict }}
+{{- range $pname := $service.ports }}
+{{- if not (hasKey $all $pname) }}
+{{- fail (printf "%s: Service %s exposes port %s, which no container or sidecar of the workload declares" $where $sname $pname) }}
+{{- end }}
+{{- $port := get $all $pname }}
+{{- $number := printf "%v/%v" $port.port $port.protocol }}
+{{- if hasKey $numbers $number }}
+{{- fail (printf "%s: Service %s gets %s from both ports %s and %s; set a different servicePort" $where $sname $number (get $numbers $number) $pname) }}
+{{- end }}
+{{- $_ := set $numbers $number $pname }}
+{{- $ports = append $ports $port }}
+{{- end }}
+{{- $spec := omit $service "annotations" "ports" }}
+{{- $_ := set $spec "selector" (include "common.selectorLabels" (dict "root" $ "name" $name) | fromYaml) }}
+{{- $_ = set $spec "ports" $ports }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $sname }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "common.workloadLabels" (dict "root" $ "name" $name) | nindent 4 }}
+  {{- with $service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end }}

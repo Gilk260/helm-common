@@ -1,0 +1,24 @@
+{{- $ranges := dict }}
+{{- $_ := include "common.mergeEntries" (dict "entries" .Values.limitRanges "defaults" .Values.defaults.limitRange "out" $ranges) }}
+{{- range $name, $range := $ranges }}
+{{- $limits := list }}
+{{- range $type, $limit := $range.limits }}
+{{- if include "common.enabled" $limit }}
+{{- $limits = append $limits (merge (dict "type" $type) (omit $limit "enabled")) }}
+{{- end }}
+{{- end }}
+{{- if not $limits }}
+{{- fail (printf "limitRanges.%s needs at least one entry in limits" $name) }}
+{{- end }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "common.labels" $ | nindent 4 }}
+spec:
+  limits:
+    {{- toYaml $limits | nindent 4 }}
+{{- end }}

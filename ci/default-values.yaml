@@ -61,3 +61,75 @@ alertRules:
             annotations:
               summary: "Disk space below 15% on {{ $labels.instance }}"
               description: "Root filesystem on {{ $labels.instance }} has {{ $value | printf \"%.1f\" }}% free space."
+
+workloads:
+  ntfy:
+    replicas: 2
+    volumes:
+      # A claim created by the storage app, mounted by name.
+      shared:
+        existingClaim: ntfy-shared
+    containers:
+      ntfy:
+        volumeMounts:
+          cache:
+            volume: shared
+            mountPath: /var/cache/ntfy
+            subPath: cache
+          attachments:
+            volume: shared
+            mountPath: /var/lib/ntfy/attachments
+            subPath: attachments
+        image:
+          repository: binwiederhier/ntfy
+          tag: v2.11.0
+        args: [serve]
+        ports:
+          http:
+            containerPort: 8080
+          metrics:
+            containerPort: 9090
+            expose: false
+        env:
+          NTFY_BASE_URL: https://ntfy.example.com
+          NTFY_LISTEN_HTTP: ":8080"
+          NTFY_METRICS_LISTEN_HTTP: ":9090"
+        probes:
+          readiness:
+            httpGet:
+              path: /v1/health
+              port: http
+        resources:
+          limits:
+            cpu: null
+      exporter:
+        image:
+          repository: prom/statsd-exporter
+          tag: v0.28.0
+        ports:
+          statsd:
+            containerPort: 9125
+            protocol: UDP
+    extraServices:
+      ntfy-metrics:
+        ports: [metrics]
+    podDisruptionBudget:
+      minAvailable: 1
+
+resourceQuotas:
+  compute: {}
+
+limitRanges:
+  containers: {}
+
+namespaces:
+  media:
+    labels:
+      pod-security.kubernetes.io/enforce: baseline
+
+persistentVolumeClaims:
+  media:
+    namespace: media
+    storageClassName: longhorn
+    accessModes: [ReadWriteMany]
+    size: 500Gi

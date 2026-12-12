@@ -1,0 +1,115 @@
+{{- range $name, $values := .Values.workloads }}
+{{- if include "common.enabled" $values }}
+{{- $where := printf "workloads.%s" $name }}
+{{- $w := dict }}
+{{- $_ := include "common.workload" (dict "root" $ "name" $name "values" $values "out" $w) }}
+{{- $selector := include "common.selectorLabels" (dict "root" $ "name" $name) | fromYaml }}
+{{- $pod := dict }}
+{{- $sa := $w.serviceAccount | default dict }}
+{{- if or $sa.create $sa.name }}
+{{- $_ := set $pod "serviceAccountName" ($sa.name | default $name) }}
+{{- end }}
+{{- if hasKey $sa "automountToken" }}
+{{- $_ := set $pod "automountServiceAccountToken" $sa.automountToken }}
+{{- end }}
+{{- range $field := list "enableServiceLinks" "terminationGracePeriodSeconds" "priorityClassName" "nodeSelector" "tolerations" "dnsConfig" "hostAliases" }}
+{{- $value := get $w $field }}
+{{- if include "common.isSet" $value }}
+{{- $_ := set $pod $field $value }}
+{{- end }}
+{{- end }}
+{{- with $w.podSecurityContext }}
+{{- $_ := set $pod "securityContext" . }}
+{{- end }}
+{{- $pullSecrets := list }}
+{{- range $w.imagePullSecrets }}
+{{- $pullSecrets = append $pullSecrets (dict "name" .) }}
+{{- end }}
+{{- with $pullSecrets }}
+{{- $_ := set $pod "imagePullSecrets" . }}
+{{- end }}
+{{- $affinity := deepCopy ($w.affinity | default dict) }}
+{{- $anti := $w.podAntiAffinity | default dict }}
+{{- if not (hasKey $affinity "podAntiAffinity") }}
+{{- $term := dict "topologyKey" $anti.topologyKey "labelSelector" (dict "matchLabels" $selector) }}
+{{- if eq (toString $anti.type) "soft" }}
+{{- $_ := set $affinity "podAntiAffinity" (dict "preferredDuringSchedulingIgnoredDuringExecution" (list (dict "weight" $anti.weight "podAffinityTerm" $term))) }}
+{{- else if eq (toString $anti.type) "hard" }}
+{{- $_ := set $affinity "podAntiAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (list $term)) }}
+{{- end }}
+{{- end }}
+{{- with $affinity }}
+{{- $_ := set $pod "affinity" . }}
+{{- end }}
+{{- $spread := list }}
+{{- range $key, $constraint := $w.topologySpreadConstraints }}
+{{- if include "common.enabled" $constraint }}
+{{- $item := omit $constraint "enabled" }}
+{{- if not $item.labelSelector }}
+{{- $_ := set $item "labelSelector" (dict "matchLabels" $selector) }}
+{{- end }}
+{{- $spread = append $spread $item }}
+{{- end }}
+{{- end }}
+{{- with $spread }}
+{{- $_ := set $pod "topologySpreadConstraints" . }}
+{{- end }}
+{{- $initContainers := list }}
+{{- range $cname, $c := $w.initContainers }}
+{{- $initContainers = append $initContainers (include "common.container" (dict "where" (printf "%s.initContainers.%s" $where $cname) "name" $cname "container" $c "init" true) | fromYaml) }}
+{{- end }}
+{{- with $initContainers }}
+{{- $_ := set $pod "initContainers" . }}
+{{- end }}
+{{- $containers := list }}
+{{- range $cname, $c := $w.containers }}
+{{- $containers = append $containers (include "common.container" (dict "where" (printf "%s.containers.%s" $where $cname) "name" $cname "container" $c "init" false) | fromYaml) }}
+{{- end }}
+{{- $_ = set $pod "containers" $containers }}
+{{- $volumes := list }}
+{{- range $vname, $volume := $w.volumes }}
+{{- if include "common.enabled" $volume }}
+{{- $volumes = append $volumes (merge (dict "name" $vname) (omit $volume "enabled")) }}
+{{- end }}
+{{- end }}
+{{- with $volumes }}
+{{- $_ := set $pod "volumes" . }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "common.workloadLabels" (dict "root" $ "name" $name) | nindent 4 }}
+  {{- with $w.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if include "common.isSet" $w.replicas }}
+  replicas: {{ $w.replicas }}
+  {{- end }}
+  {{- if include "common.isSet" $w.revisionHistoryLimit }}
+  revisionHistoryLimit: {{ $w.revisionHistoryLimit }}
+  {{- end }}
+  {{- with $w.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- toYaml $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml (merge (deepCopy $selector) ($w.podLabels | default dict)) | nindent 8 }}
+      {{- with $w.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- toYaml $pod | nindent 6 }}
+{{- end }}
+{{- end }}

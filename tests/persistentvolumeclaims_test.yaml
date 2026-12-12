@@ -1,0 +1,124 @@
+---
+suite: PersistentVolumeClaim
+templates:
+  - persistentvolumeclaims.yaml
+release:
+  name: longhorn-prod
+  namespace: longhorn-system
+
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an entry with every default
+    set:
+      persistentVolumeClaims:
+        media:
+          size: 500Gi
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: PersistentVolumeClaim
+      - isAPIVersion:
+          of: v1
+      - equal:
+          path: metadata.name
+          value: media
+      - equal:
+          path: metadata.namespace
+          value: longhorn-system
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: longhorn-prod
+      - equal:
+          path: metadata.annotations
+          value:
+            argocd.argoproj.io/sync-options: Delete=false,Prune=false
+      - equal:
+          path: spec
+          value:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests:
+                storage: 500Gi
+
+  - it: overrides every default of an entry
+    set:
+      persistentVolumeClaims:
+        media:
+          namespace: media
+          storageClassName: longhorn
+          accessModes: [ReadWriteMany]
+          size: 1Ti
+          volumeMode: Filesystem
+          volumeName: media-pv
+          labels:
+            app.kubernetes.io/part-of: media
+          annotations:
+            argocd.argoproj.io/sync-options: null
+            example.com/backup: daily
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: media
+      - equal:
+          path: metadata.labels["app.kubernetes.io/part-of"]
+          value: media
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/backup: daily
+      - equal:
+          path: spec
+          value:
+            accessModes: [ReadWriteMany]
+            storageClassName: longhorn
+            volumeMode: Filesystem
+            volumeName: media-pv
+            resources:
+              requests:
+                storage: 1Ti
+
+  - it: never lets labels change the common labels
+    set:
+      persistentVolumeClaims:
+        media:
+          size: 1Gi
+          labels:
+            app.kubernetes.io/managed-by: someone
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/managed-by"]
+          value: Helm
+
+  - it: skips an entry with enabled false or null
+    set:
+      persistentVolumeClaims:
+        media:
+          enabled: false
+          size: 1Gi
+        other: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: fails without a size
+    set:
+      persistentVolumeClaims:
+        media: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "persistentVolumeClaims.media.size is required, e.g. 50Gi"
+
+  - it: fails without an access mode
+    set:
+      persistentVolumeClaims:
+        media:
+          size: 1Gi
+          accessModes: []
+    asserts:
+      - failedTemplate:
+          errorMessage: "persistentVolumeClaims.media.accessModes needs at least one mode"

@@ -1,0 +1,947 @@
+---
+suite: Deployment
+templates:
+  - deployments.yaml
+release:
+  name: ntfy-prod
+  namespace: ntfy
+set:
+  workloads:
+    ntfy:
+      containers:
+        ntfy:
+          image:
+            repository: binwiederhier/ntfy
+            tag: v2.11.0
+          ports:
+            http:
+              containerPort: 8080
+
+tests:
+  - it: renders nothing without workloads
+    set:
+      workloads: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a workload with every default
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Deployment
+      - isAPIVersion:
+          of: apps/v1
+      - equal:
+          path: metadata.name
+          value: ntfy
+      - equal:
+          path: metadata.namespace
+          value: ntfy
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: ntfy
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: ntfy-prod
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.revisionHistoryLimit
+          value: 3
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: ntfy
+            app.kubernetes.io/instance: ntfy-prod
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: ntfy
+            app.kubernetes.io/instance: ntfy-prod
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: ntfy
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 30
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir: {}
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: builds the container from defaults.container
+    asserts:
+      - equal:
+          path: spec.template.spec.containers
+          value:
+            - name: ntfy
+              image: binwiederhier/ntfy:v2.11.0
+              imagePullPolicy: IfNotPresent
+              ports:
+                - name: http
+                  containerPort: 8080
+                  protocol: TCP
+              startupProbe:
+                tcpSocket:
+                  port: http
+                periodSeconds: 5
+                failureThreshold: 30
+              livenessProbe:
+                tcpSocket:
+                  port: http
+                periodSeconds: 10
+                timeoutSeconds: 1
+                failureThreshold: 3
+              readinessProbe:
+                tcpSocket:
+                  port: http
+                periodSeconds: 10
+                timeoutSeconds: 1
+                failureThreshold: 3
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                privileged: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+
+  - it: spreads replicas over nodes by default
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity
+          value:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: ntfy
+                      app.kubernetes.io/instance: ntfy-prod
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints
+          value:
+            - topologyKey: kubernetes.io/hostname
+              maxSkew: 1
+              whenUnsatisfiable: ScheduleAnyway
+              matchLabelKeys: [pod-template-hash]
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: ntfy
+                  app.kubernetes.io/instance: ntfy-prod
+
+  - it: requires the anti-affinity with type hard
+    set:
+      workloads:
+        ntfy:
+          podAntiAffinity:
+            type: hard
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity
+          value:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: ntfy
+                    app.kubernetes.io/instance: ntfy-prod
+
+  - it: drops the anti-affinity with type none and keeps the rest of affinity
+    set:
+      workloads:
+        ntfy:
+          podAntiAffinity:
+            type: none
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: gpu
+                        operator: Exists
+    asserts:
+      - notExists:
+          path: spec.template.spec.affinity.podAntiAffinity
+      - exists:
+          path: spec.template.spec.affinity.nodeAffinity
+
+  - it: keeps a podAntiAffinity written in affinity
+    set:
+      workloads:
+        ntfy:
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: zone
+                  labelSelector:
+                    matchLabels:
+                      app: other
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey
+          value: zone
+
+  - it: deletes a default with null, and false and 0 override one
+    set:
+      workloads:
+        ntfy:
+          replicas: 0
+          revisionHistoryLimit: 0
+          topologySpreadConstraints:
+            nodes: null
+          containers:
+            ntfy:
+              resources:
+                limits:
+                  cpu: null
+              securityContext:
+                readOnlyRootFilesystem: false
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+      - equal:
+          path: spec.revisionHistoryLimit
+          value: 0
+      - notExists:
+          path: spec.template.spec.topologySpreadConstraints
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits
+          value:
+            memory: 256Mi
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: false
+
+  - it: leaves replicas to an autoscaler with null
+    set:
+      workloads:
+        ntfy:
+          replicas: null
+    asserts:
+      - notExists:
+          path: spec.replicas
+
+  - it: takes a changed default for every workload
+    set:
+      defaults:
+        container:
+          resources:
+            requests:
+              memory: 128Mi
+      workloads:
+        other:
+          containers:
+            app:
+              image:
+                repository: nginx
+                tag: "1.27"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 128Mi
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 128Mi
+        documentIndex: 1
+
+  - it: renders several containers in name order, each with its own image
+    set:
+      workloads:
+        ntfy:
+          containers:
+            exporter:
+              image:
+                repository: prom/statsd-exporter
+                digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+            ntfy:
+              image:
+                digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: exporter
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: prom/statsd-exporter@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: binwiederhier/ntfy:v2.11.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
+
+  - it: leaves out default probes of a container without a TCP port
+    set:
+      workloads:
+        ntfy:
+          containers:
+            exporter:
+              image:
+                repository: prom/statsd-exporter
+                tag: v0.28.0
+              ports:
+                statsd:
+                  containerPort: 9125
+                  protocol: UDP
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+
+  - it: keeps the default timings of a probe with its own handler
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              probes:
+                readiness:
+                  httpGet:
+                    path: /v1/health
+                    port: http
+                liveness:
+                  enabled: false
+                startup: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+
+  - it: renders env in name order, strings and booleans as values and maps passed through
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              env:
+                NTFY_LISTEN_HTTP: ":8080"
+                NTFY_CACHE_DURATION: "12"
+                NTFY_ENABLE_LOGIN: true
+                NTFY_DROPPED: null
+                NTFY_AUTH:
+                  valueFrom:
+                    secretKeyRef:
+                      name: ntfy
+                      key: auth
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: NTFY_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: ntfy
+                  key: auth
+            - name: NTFY_CACHE_DURATION
+              value: "12"
+            - name: NTFY_ENABLE_LOGIN
+              value: "true"
+            - name: NTFY_LISTEN_HTTP
+              value: ":8080"
+
+  - it: passes command, args, envFrom, lifecycle and workingDir through
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              command: [ntfy]
+              args: [serve]
+              workingDir: /data
+              envFrom:
+                - configMapRef:
+                    name: ntfy
+              lifecycle:
+                preStop:
+                  sleep:
+                    seconds: 5
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value: [ntfy]
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [serve]
+      - equal:
+          path: spec.template.spec.containers[0].workingDir
+          value: /data
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: ntfy
+      - equal:
+          path: spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds
+          value: 5
+
+  - it: adds volumes and mounts keyed by name
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            cache:
+              emptyDir:
+                sizeLimit: 1Gi
+          containers:
+            ntfy:
+              volumeMounts:
+                cache:
+                  mountPath: /var/cache/ntfy
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: cache
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: tmp
+              emptyDir: {}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: cache
+              mountPath: /var/cache/ntfy
+            - name: tmp
+              mountPath: /tmp
+
+  - it: renders init containers in name order, probes only on native sidecars
+    set:
+      workloads:
+        ntfy:
+          initContainers:
+            a-migrate:
+              image:
+                repository: busybox
+                tag: "1.37"
+              ports:
+                admin:
+                  containerPort: 9000
+            b-proxy:
+              image:
+                repository: envoyproxy/envoy
+                tag: v1.32.0
+              restartPolicy: Always
+              ports:
+                proxy:
+                  containerPort: 10000
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: a-migrate
+      - notExists:
+          path: spec.template.spec.initContainers[0].livenessProbe
+      - equal:
+          path: spec.template.spec.initContainers[1].restartPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.initContainers[1].livenessProbe.tcpSocket.port
+          value: proxy
+
+  - it: sets the pod fields of a workload
+    set:
+      workloads:
+        ntfy:
+          annotations:
+            reloader.stakater.com/auto: "true"
+          podLabels:
+            team: home
+          podAnnotations:
+            kubectl.kubernetes.io/default-container: ntfy
+          imagePullSecrets: [ghcr]
+          priorityClassName: high
+          nodeSelector:
+            kubernetes.io/arch: amd64
+          tolerations:
+            - key: dedicated
+              operator: Exists
+          serviceAccount:
+            automountToken: true
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            reloader.stakater.com/auto: "true"
+      - equal:
+          path: spec.template.metadata.labels.team
+          value: home
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            kubectl.kubernetes.io/default-container: ntfy
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: ghcr
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: high
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            kubernetes.io/arch: amd64
+      - equal:
+          path: spec.template.spec.tolerations[0].key
+          value: dedicated
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+
+  - it: never lets podLabels change the selector labels
+    set:
+      workloads:
+        ntfy:
+          podLabels:
+            app.kubernetes.io/name: other
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: ntfy
+
+  - it: uses an existing ServiceAccount, or the namespace default
+    set:
+      workloads:
+        ntfy:
+          serviceAccount:
+            create: false
+            name: shared
+        other:
+          serviceAccount:
+            create: false
+          containers:
+            app:
+              image:
+                repository: nginx
+                tag: "1.27"
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: shared
+        documentIndex: 0
+      - notExists:
+          path: spec.template.spec.serviceAccountName
+        documentIndex: 1
+
+  - it: skips a workload with enabled false or null
+    set:
+      workloads:
+        ntfy:
+          enabled: false
+        other: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: skips a container with enabled false
+    set:
+      workloads:
+        ntfy:
+          containers:
+            debug:
+              enabled: false
+              image:
+                repository: busybox
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: fails without a container
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy: null
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy needs at least one container: containers.<name>.image"
+
+  - it: fails without an image repository
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              image:
+                repository: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy.containers.ntfy.image.repository is required"
+
+  - it: fails without an image tag or digest
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              image:
+                tag: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy.containers.ntfy.image needs a tag or a digest"
+
+  - it: fails without a containerPort
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                metrics: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy.containers.ntfy.ports.metrics.containerPort is required"
+
+  - it: fails on a port name used by two containers
+    set:
+      workloads:
+        ntfy:
+          containers:
+            sidecar:
+              image:
+                repository: nginx
+                tag: "1.27"
+              ports:
+                http:
+                  containerPort: 8081
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads.ntfy: port name http is used by both .* and .*; port names are unique in a pod"
+
+  - it: drops the default rollingUpdate of a Recreate strategy
+    set:
+      workloads:
+        ntfy:
+          strategy:
+            type: Recreate
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+
+  - it: replaces a default volume the workload redefines, a volume has one source
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            tmp:
+              persistentVolumeClaim:
+                claimName: ntfy-tmp
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              persistentVolumeClaim:
+                claimName: ntfy-tmp
+
+  - it: fails on a mount of a deleted volume
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            tmp: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.volumeMounts.tmp mounts no volume of the workload: add volumes.tmp, or remove"
+
+  - it: renders no volume nor mount once both are deleted
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            tmp: null
+          containers:
+            ntfy:
+              volumeMounts:
+                tmp: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.volumes
+      - notExists:
+          path: spec.template.spec.containers[0].volumeMounts
+
+  - it: mounts an existing claim by name, at one path per container
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: media
+          containers:
+            ntfy:
+              volumeMounts:
+                media:
+                  mountPath: /media
+                  readOnly: true
+            sidecar:
+              image:
+                repository: busybox
+                tag: "1.37"
+              volumeMounts:
+                media:
+                  mountPath: /data
+                  subPath: library
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: media
+              persistentVolumeClaim:
+                claimName: media
+            - name: tmp
+              emptyDir: {}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: media
+              mountPath: /media
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      - equal:
+          path: spec.template.spec.containers[1].volumeMounts
+          value:
+            - name: media
+              mountPath: /data
+              subPath: library
+            - name: tmp
+              mountPath: /tmp
+
+  - it: mounts one volume at several paths, one subPath each
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: shared-media
+          containers:
+            ntfy:
+              volumeMounts:
+                movies:
+                  volume: media
+                  mountPath: /movies
+                  subPath: movies
+                tv:
+                  volume: media
+                  mountPath: /tv
+                  subPath: tv
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0]
+          value:
+            name: media
+            persistentVolumeClaim:
+              claimName: shared-media
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: media
+              mountPath: /movies
+              subPath: movies
+            - name: tmp
+              mountPath: /tmp
+            - name: media
+              mountPath: /tv
+              subPath: tv
+
+  - it: replaces a default volume with an existing claim
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            tmp:
+              existingClaim: ntfy-tmp
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              persistentVolumeClaim:
+                claimName: ntfy-tmp
+
+  - it: fails on an existing claim with a second source
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: media
+              emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.volumes.media sets existingClaim and emptyDir; a volume has one source"
+
+  - it: fails on a mount of a volume the workload does not define
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              volumeMounts:
+                movies:
+                  volume: media
+                  mountPath: /movies
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.volumeMounts.movies mounts no volume of the workload: add volumes.media, or remove"
+
+  - it: fails on a mount without mountPath
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: media
+          containers:
+            ntfy:
+              volumeMounts:
+                media:
+                  readOnly: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.volumeMounts.media.mountPath is required"
+
+  - it: fails on two mounts at the same path in a container
+    set:
+      workloads:
+        ntfy:
+          volumes:
+            media:
+              existingClaim: media
+          containers:
+            ntfy:
+              volumeMounts:
+                media:
+                  mountPath: /tmp
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.volumeMounts.tmp: mountPath /tmp is also used by volumeMounts.media; mount paths are unique"
+
+  - it: fails on a probe with two handlers
+    set:
+      defaults:
+        container:
+          probes:
+            liveness:
+              httpGet:
+                path: /healthz
+                port: http
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              probes:
+                liveness:
+                  exec:
+                    command: ["true"]
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy.containers.ntfy.probes.liveness has handlers exec, httpGet; a probe has one, remove the others with null"
+
+  - it: fails on a request above its limit, in any unit
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              resources:
+                requests:
+                  memory: 0.5Gi
+    asserts:
+      - failedTemplate:
+          errorPattern: "^workloads.ntfy.containers.ntfy.resources.requests.memory \\(0.5Gi\\) is above limits.memory \\(256Mi\\): raise"
+
+  - it: accepts a request equal to its limit in another unit, or without a limit
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              resources:
+                requests:
+                  cpu: "0.5"
+                  memory: 268435456
+                limits:
+                  cpu: 500m
+                  memory: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits
+          value:
+            cpu: 500m
+
+  - it: fails on a quantity it cannot read
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              resources:
+                requests:
+                  cpu: lots
+    asserts:
+      - failedTemplate:
+          errorMessage: "lots is not a quantity this chart understands (e.g. 500m, 2, 256Mi, 1G)"
+
+  - it: fails on a container name used by an init container too
+    set:
+      workloads:
+        ntfy:
+          initContainers:
+            ntfy:
+              image:
+                repository: busybox
+                tag: "1.37"
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy: container name ntfy is used in both containers and initContainers; names are unique in a pod"

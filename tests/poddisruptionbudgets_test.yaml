@@ -1,0 +1,78 @@
+---
+suite: PodDisruptionBudget
+templates:
+  - poddisruptionbudgets.yaml
+release:
+  name: ntfy-prod
+  namespace: ntfy
+set:
+  workloads:
+    ntfy:
+      containers:
+        ntfy:
+          image:
+            repository: binwiederhier/ntfy
+            tag: v2.11.0
+
+tests:
+  - it: creates one per workload that never blocks a drain on its own
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: PodDisruptionBudget
+      - isAPIVersion:
+          of: policy/v1
+      - equal:
+          path: metadata.name
+          value: ntfy
+      - equal:
+          path: metadata.namespace
+          value: ntfy
+      - equal:
+          path: spec
+          value:
+            maxUnavailable: 1
+            unhealthyPodEvictionPolicy: AlwaysAllow
+            selector:
+              matchLabels:
+                app.kubernetes.io/name: ntfy
+                app.kubernetes.io/instance: ntfy-prod
+
+  - it: replaces maxUnavailable with minAvailable
+    set:
+      workloads:
+        ntfy:
+          podDisruptionBudget:
+            minAvailable: 50%
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 50%
+      - notExists:
+          path: spec.maxUnavailable
+
+  - it: takes maxUnavailable 0 and another eviction policy
+    set:
+      workloads:
+        ntfy:
+          podDisruptionBudget:
+            maxUnavailable: 0
+            unhealthyPodEvictionPolicy: IfHealthyBudget
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: 0
+      - equal:
+          path: spec.unhealthyPodEvictionPolicy
+          value: IfHealthyBudget
+
+  - it: creates none with enabled false
+    set:
+      workloads:
+        ntfy:
+          podDisruptionBudget:
+            enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

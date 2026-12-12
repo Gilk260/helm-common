@@ -30,3 +30,257 @@ podScrapes: {}
 # -- VictoriaMetrics `VMRule`s, keyed by resource name, with groups keyed by
 # group name and alerts keyed by alert name. See [Alert rules](#alert-rules).
 alertRules: {}
+
+# -- Workloads, keyed by name: a Deployment, its ServiceAccount, its Service,
+# extra Services and a PodDisruptionBudget, all named after the key. Each entry
+# is deep-merged onto `defaults.workload`, so an app only sets what differs.
+# See [Workloads](#workloads) for the fields of an entry.
+workloads: {}
+
+# -- `ResourceQuota`s of the release namespace, keyed by name. Each entry is
+# deep-merged onto `defaults.resourceQuota`.
+resourceQuotas: {}
+
+# -- `LimitRange`s of the release namespace, keyed by name. Each entry is
+# deep-merged onto `defaults.limitRange`.
+limitRanges: {}
+
+# -- `PersistentVolumeClaim`s keyed by resource name, deep-merged onto
+# `defaults.persistentVolumeClaim`. An entry may live in another namespace
+# than the release, e.g. a volume the storage app declares for the apps.
+persistentVolumeClaims: {}
+
+# -- `Namespace`s keyed by name, deep-merged onto `defaults.namespace`.
+namespaces: {}
+
+# Every default of a workload lives here, never in the templates. An entry is
+# deep-merged onto its default: maps merge key by key, lists and scalars
+# replace, `false` and `0` override, and `null` deletes a default (e.g.
+# `resources.limits.cpu: null`). A per-cluster file can change a default for
+# every workload of the app.
+defaults:
+  workload:
+    # -- Pod count. `null` leaves it to an autoscaler.
+    replicas: 1
+    # -- Old ReplicaSets kept to roll back to.
+    revisionHistoryLimit: 3
+    # -- Rollout: never below the desired count, one extra pod at a time.
+    # `type: Recreate` drops `rollingUpdate`.
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 1
+        maxUnavailable: 0
+    # -- Annotations of the Deployment.
+    annotations: {}
+    # -- Extra labels of the pods, on top of the selector labels.
+    podLabels: {}
+    # -- Annotations of the pods.
+    podAnnotations: {}
+    # -- Names of the Secrets used to pull the images.
+    imagePullSecrets: []
+    serviceAccount:
+      # -- Create a ServiceAccount named `name`, or the workload name.
+      create: true
+      # -- ServiceAccount name. With `create: false`, an existing one; empty
+      # uses the namespace's `default`.
+      name: ""
+      # -- Annotations of the ServiceAccount.
+      annotations: {}
+      # -- Mount an API token in the pods. Only apps that call the API need one.
+      automountToken: false
+    # -- Pod securityContext: non-root, default seccomp profile.
+    podSecurityContext:
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+    # -- Service environment variables (`<SVC>_SERVICE_HOST`) in the pods.
+    enableServiceLinks: false
+    # -- Seconds between SIGTERM and SIGKILL.
+    terminationGracePeriodSeconds: 30
+    # -- PriorityClass of the pods.
+    priorityClassName: ""
+    # -- nodeSelector of the pods.
+    nodeSelector: {}
+    # -- Tolerations of the pods.
+    tolerations: []
+    # -- Pod affinity, passed through. A `podAntiAffinity` here replaces the
+    # one built from `podAntiAffinity` below.
+    affinity: {}
+    podAntiAffinity:
+      # -- Spread the replicas over `topologyKey`: `soft` (preferred), `hard`
+      # (required) or `none`.
+      type: soft
+      # -- Node label the replicas are spread over.
+      topologyKey: kubernetes.io/hostname
+      # -- Weight of the `soft` rule.
+      weight: 100
+    # -- topologySpreadConstraints keyed by any name. Without a
+    # `labelSelector`, each one selects the workload's pods; `matchLabelKeys`
+    # counts only the pods of the current rollout.
+    topologySpreadConstraints:
+      nodes:
+        topologyKey: kubernetes.io/hostname
+        maxSkew: 1
+        whenUnsatisfiable: ScheduleAnyway
+        matchLabelKeys: [pod-template-hash]
+    # -- Pod volumes keyed by name, fields passed through. `tmp` backs the
+    # writable `/tmp` of a read-only root filesystem. A volume the workload
+    # defines replaces the default of the same name (a volume has one source).
+    # Deleting one fails the render while a container still mounts it.
+    # `existingClaim: <name>` mounts a claim created elsewhere, by name.
+    volumes:
+      tmp:
+        emptyDir: {}
+    # -- Containers keyed by name, each deep-merged onto `defaults.container`.
+    containers: {}
+    # -- Init containers keyed by name, each deep-merged onto
+    # `defaults.container`. Probes apply only to native sidecars
+    # (`restartPolicy: Always`). Run in key order.
+    initContainers: {}
+    service:
+      # -- Create a Service named after the workload, with every port of its
+      # containers whose `expose` is true. None is created without such a port.
+      enabled: true
+    # -- More Services keyed by name, each with a set of `ports` (port names)
+    # and deep-merged onto `defaults.service`.
+    extraServices: {}
+    podDisruptionBudget:
+      # -- Create a PodDisruptionBudget named after the workload.
+      enabled: true
+      # -- Pods a voluntary disruption (node drain) may take down at once.
+      # Setting `minAvailable` replaces it.
+      maxUnavailable: 1
+      # -- Evict pods that are not ready even when the budget is exhausted,
+      # so a crash-looping pod never blocks a node drain.
+      unhealthyPodEvictionPolicy: AlwaysAllow
+
+  container:
+    image:
+      # -- Image repository. Required.
+      repository: ""
+      # -- Image tag. A tag or a digest is required; `latest` is rejected.
+      tag: ""
+      # -- Image digest (`sha256:...`), appended after the tag.
+      digest: ""
+      # -- imagePullPolicy.
+      pullPolicy: IfNotPresent
+    # -- Entrypoint override.
+    command: []
+    # -- Arguments.
+    args: []
+    # -- Environment variables keyed by name: a string or boolean becomes
+    # `value`, a map is passed through (`valueFrom`). Quote numbers. Rendered
+    # in name order.
+    env: {}
+    # -- envFrom, passed through.
+    envFrom: []
+    # -- Ports keyed by port name (15 characters at most), each deep-merged
+    # onto `defaults.port`. `containerPort` is required.
+    ports: {}
+    # -- Probes. Without a handler (`httpGet`, `tcpSocket`, `exec`, `grpc`),
+    # a probe checks the container's first TCP port in name order, and is left
+    # out when the container has none. `enabled: false` or `null` removes one.
+    # A probe has one handler: a second one fails the render.
+    probes:
+      startup:
+        periodSeconds: 5
+        failureThreshold: 30
+      liveness:
+        periodSeconds: 10
+        timeoutSeconds: 1
+        failureThreshold: 3
+      readiness:
+        periodSeconds: 10
+        timeoutSeconds: 1
+        failureThreshold: 3
+    # -- Requests and limits. The memory limit bounds a leak, the CPU limit a
+    # runaway (`limits.cpu: null` removes it, to avoid CPU throttling). A
+    # request above its limit fails the render: raise both together.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    # -- Container securityContext: non-root, no privilege escalation,
+    # read-only root filesystem, every capability dropped.
+    securityContext:
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      privileged: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+    # -- Volume mounts keyed by mount name, fields passed through. `volume`
+    # picks the volume (default: the key), so a volume can be mounted at
+    # several paths, one `subPath` each. `mountPath` is required.
+    volumeMounts:
+      tmp:
+        mountPath: /tmp
+    # -- lifecycle hooks, passed through.
+    lifecycle: {}
+
+  port:
+    # -- Protocol of the port.
+    protocol: TCP
+    # -- Expose the port on the workload's Service, as `servicePort` (default:
+    # `containerPort`) targeting the port name.
+    expose: true
+
+  service:
+    # -- Service type.
+    type: ClusterIP
+    # -- Annotations of the Service.
+    annotations: {}
+
+  resourceQuota:
+    # -- Hard limits of the namespace.
+    hard:
+      requests.cpu: "4"
+      requests.memory: 8Gi
+      limits.cpu: "8"
+      limits.memory: 16Gi
+      pods: "30"
+
+  limitRange:
+    # -- Limits keyed by type (`Container`, `Pod`, `PersistentVolumeClaim`),
+    # fields passed through. The defaults apply to containers without
+    # resources, which a ResourceQuota on requests and limits would reject.
+    limits:
+      Container:
+        defaultRequest:
+          cpu: 50m
+          memory: 64Mi
+        default:
+          cpu: 500m
+          memory: 256Mi
+
+  persistentVolumeClaim:
+    # -- Namespace of the claim. Empty: the release namespace.
+    namespace: ""
+    # -- StorageClass. Empty: the cluster's default class.
+    storageClassName: ""
+    # -- Access modes.
+    accessModes: [ReadWriteOnce]
+    # -- Requested size, e.g. `50Gi`. Required.
+    size: ""
+    # -- `Filesystem` or `Block`. Empty: the API default (`Filesystem`).
+    volumeMode: ""
+    # -- PersistentVolume to bind to (a static volume). Empty: provisioned.
+    volumeName: ""
+    # -- Labels, on top of the common labels.
+    labels: {}
+    # -- Annotations. Argo CD never deletes nor prunes a claim: removing it
+    # from the values or deleting the app leaves the data in place.
+    annotations:
+      argocd.argoproj.io/sync-options: Delete=false,Prune=false
+
+  namespace:
+    # -- Labels, on top of the common labels, e.g. Pod Security admission.
+    labels: {}
+    # -- Annotations. Argo CD never deletes nor prunes a namespace, which
+    # would delete everything in it.
+    annotations:
+      argocd.argoproj.io/sync-options: Delete=false,Prune=false

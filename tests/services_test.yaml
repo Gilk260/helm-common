@@ -1,0 +1,307 @@
+---
+suite: Service
+templates:
+  - services.yaml
+release:
+  name: ntfy-prod
+  namespace: ntfy
+set:
+  workloads:
+    ntfy:
+      containers:
+        ntfy:
+          image:
+            repository: binwiederhier/ntfy
+            tag: v2.11.0
+          ports:
+            http:
+              containerPort: 8080
+
+tests:
+  - it: exposes the container ports on a Service named after the workload
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: ntfy
+      - equal:
+          path: metadata.namespace
+          value: ntfy
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: ntfy
+      - equal:
+          path: spec
+          value:
+            type: ClusterIP
+            selector:
+              app.kubernetes.io/name: ntfy
+              app.kubernetes.io/instance: ntfy-prod
+            ports:
+              - name: http
+                port: 8080
+                targetPort: http
+                protocol: TCP
+
+  - it: gathers the exposed ports of every container in name order
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                http:
+                  servicePort: 80
+                  appProtocol: http
+                metrics:
+                  containerPort: 9090
+                  expose: false
+            exporter:
+              image:
+                repository: prom/statsd-exporter
+                tag: v0.28.0
+              ports:
+                statsd:
+                  containerPort: 9125
+                  protocol: UDP
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - name: http
+              port: 80
+              targetPort: http
+              protocol: TCP
+              appProtocol: http
+            - name: statsd
+              port: 9125
+              targetPort: statsd
+              protocol: UDP
+
+  - it: takes the type and annotations from the workload, then defaults.service
+    set:
+      defaults:
+        service:
+          annotations:
+            example.com/team: home
+      workloads:
+        ntfy:
+          service:
+            type: LoadBalancer
+            externalTrafficPolicy: Local
+    asserts:
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - equal:
+          path: spec.externalTrafficPolicy
+          value: Local
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/team: home
+
+  - it: creates none without an exposed port
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                http:
+                  expose: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: creates none with service.enabled false
+    set:
+      workloads:
+        ntfy:
+          service:
+            enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: creates a Service per extra port set, unexposed ports included
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                metrics:
+                  containerPort: 9090
+                  expose: false
+          extraServices:
+            ntfy-metrics:
+              ports: [metrics]
+            ntfy-headless:
+              clusterIP: None
+              publishNotReadyAddresses: true
+              ports: [http, metrics]
+            ntfy-off:
+              enabled: false
+              ports: [http]
+    asserts:
+      - hasDocuments:
+          count: 3
+      - equal:
+          path: metadata.name
+          value: ntfy
+        documentIndex: 0
+      - lengthEqual:
+          path: spec.ports
+          count: 1
+        documentIndex: 0
+      - equal:
+          path: spec.ports[0].name
+          value: http
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: ntfy-headless
+        documentIndex: 1
+      - equal:
+          path: spec.clusterIP
+          value: None
+        documentIndex: 1
+      - equal:
+          path: spec.publishNotReadyAddresses
+          value: true
+        documentIndex: 1
+      - equal:
+          path: spec.ports
+          value:
+            - name: http
+              port: 8080
+              targetPort: http
+              protocol: TCP
+            - name: metrics
+              port: 9090
+              targetPort: metrics
+              protocol: TCP
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: ntfy-metrics
+        documentIndex: 2
+      - equal:
+          path: spec.type
+          value: ClusterIP
+        documentIndex: 2
+      - equal:
+          path: spec.selector["app.kubernetes.io/name"]
+          value: ntfy
+        documentIndex: 2
+
+  - it: fails on an extra Service exposing an unknown port
+    set:
+      workloads:
+        ntfy:
+          extraServices:
+            ntfy-metrics:
+              ports: [metrics]
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy: Service ntfy-metrics exposes port metrics, which no container or sidecar of the workload declares"
+
+  - it: fails on an extra Service without ports
+    set:
+      workloads:
+        ntfy:
+          extraServices:
+            ntfy-metrics: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy.extraServices.ntfy-metrics.ports needs at least one port name"
+
+  - it: fails on an extra Service named after the workload
+    set:
+      workloads:
+        ntfy:
+          extraServices:
+            ntfy:
+              ports: [http]
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy.extraServices.ntfy: the workload's own Service has this name"
+
+  - it: deletes the workload's Service with null
+    set:
+      workloads:
+        ntfy:
+          service: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: exposes the ports of native sidecars, not of run-once init containers
+    set:
+      workloads:
+        ntfy:
+          initContainers:
+            migrate:
+              image:
+                repository: busybox
+                tag: "1.37"
+              ports:
+                admin:
+                  containerPort: 9000
+            proxy:
+              image:
+                repository: envoyproxy/envoy
+                tag: v1.32.0
+              restartPolicy: Always
+              ports:
+                proxy:
+                  containerPort: 10000
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - name: http
+              port: 8080
+              targetPort: http
+              protocol: TCP
+            - name: proxy
+              port: 10000
+              targetPort: proxy
+              protocol: TCP
+
+  - it: fails on two ports with the same Service port and protocol
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                admin:
+                  containerPort: 8081
+                  servicePort: 8080
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.ntfy: Service ntfy gets 8080/TCP from both ports admin and http; set a different servicePort"
+
+  - it: allows the same Service port on two protocols
+    set:
+      workloads:
+        ntfy:
+          containers:
+            ntfy:
+              ports:
+                dns-tcp:
+                  containerPort: 5353
+                  servicePort: 53
+                dns-udp:
+                  containerPort: 5353
+                  servicePort: 53
+                  protocol: UDP
+    asserts:
+      - lengthEqual:
+          path: spec.ports
+          count: 3
