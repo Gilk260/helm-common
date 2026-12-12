@@ -108,3 +108,15 @@ resourceQuotas:
 
 limitRanges:
   containers: {}
+
+namespaces:
+  media:
+    labels:
+      pod-security.kubernetes.io/enforce: baseline
+
+persistentVolumeClaims:
+  media:
+    namespace: media
+    storageClassName: longhorn
+    accessModes: [ReadWriteMany]
+    size: 500Gi
