@@ -1,0 +1,146 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "helm-common values",
+  "description": "Unknown keys fail the render, so a typo is never silently ignored. Entries may be null: a per-cluster values file deletes an entry with null.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cluster": { "type": "string" },
+        "baseDomain": { "type": "string" },
+        "ingressClassName": { "type": "string" }
+      }
+    },
+    "ingressRoutes": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/ingressRoute" }
+    },
+    "serviceScrapes": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/scrape" }
+    },
+    "podScrapes": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/scrape" }
+    },
+    "alertRules": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/alertRule" }
+    }
+  },
+  "definitions": {
+    "enabled": {
+      "type": "boolean",
+      "description": "false skips the entry without deleting it."
+    },
+    "ingressRoute": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "namespace": { "type": "string" },
+        "host": { "type": "string" },
+        "ingressClassName": { "type": "string" },
+        "entryPoints": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "port": { "type": ["integer", "string"] }
+          }
+        },
+        "middlewares": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "namespace": { "type": "string" }
+            }
+          }
+        },
+        "tls": { "type": "object" }
+      }
+    },
+    "scrape": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "namespaces": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "selector": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "matchLabels": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "matchExpressions": {
+              "type": "array",
+              "items": { "type": "object" }
+            }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "description": "Keyed by port name; the fields are passed through to the endpoint.",
+          "additionalProperties": { "type": ["object", "null"] }
+        },
+        "alertWhenDown": { "type": "boolean" }
+      }
+    },
+    "alertRule": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "groups": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/definitions/alertGroup" }
+        }
+      }
+    },
+    "alertGroup": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "interval": { "type": "string" },
+        "rules": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/definitions/alert" }
+        }
+      }
+    },
+    "alert": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "expr": { "type": "string" },
+        "for": { "type": "string" },
+        "labels": {
+          "type": "object",
+          "description": "labels.severity (critical, warning or info) is checked by the template, which skips disabled alerts first.",
+          "additionalProperties": { "type": "string" }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  }
+}

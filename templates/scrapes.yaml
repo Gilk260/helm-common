@@ -1,0 +1,12 @@
+{{- range $name, $scrape := .Values.serviceScrapes }}
+{{- if include "common.enabled" $scrape }}
+---
+{{ include "common.scrape" (dict "root" $ "name" $name "scrape" $scrape "kind" "VMServiceScrape" "valuesKey" "serviceScrapes" "endpointsField" "endpoints") }}
+{{- end }}
+{{- end }}
+{{- range $name, $scrape := .Values.podScrapes }}
+{{- if include "common.enabled" $scrape }}
+---
+{{ include "common.scrape" (dict "root" $ "name" $name "scrape" $scrape "kind" "VMPodScrape" "valuesKey" "podScrapes" "endpointsField" "podMetricsEndpoints") }}
+{{- end }}
+{{- end }}

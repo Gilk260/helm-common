@@ -1,0 +1,63 @@
+---
+# Every kind, as an app's helm-common/values-*.yaml would set it. Used by the
+# CI render checks (kubeconform, kube-linter) and by the unit tests.
+global:
+  cluster: ci
+  baseDomain: example.com
+
+ingressRoutes:
+  grafana:
+    service:
+      name: "{{ .Release.Name }}-grafana"
+  ntfy:
+    ingressClassName: traefik-external
+    service:
+      port: 8080
+    middlewares:
+      security-headers:
+        namespace: traefik
+
+serviceScrapes:
+  kyverno:
+    namespaces: [kyverno]
+    selector:
+      matchExpressions:
+        - key: app.kubernetes.io/part-of
+          operator: Exists
+    endpoints:
+      metrics-port:
+        interval: 30s
+
+podScrapes:
+  argocd-application-controller:
+    namespaces: [argocd]
+    selector:
+      matchLabels:
+        app.kubernetes.io/name: argocd-application-controller
+    endpoints:
+      metrics: {}
+    alertWhenDown: false
+
+alertRules:
+  infrastructure:
+    groups:
+      node-health:
+        rules:
+          NodeDown:
+            expr: up{job=~".*node.*exporter.*"} == 0
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Node {{ $labels.instance }} is unreachable"
+              description: "Node exporter on {{ $labels.instance }} has been down for 5 minutes."
+          DiskSpaceRunningLow:
+            expr: >-
+              (node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"}
+              / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"}) * 100 < 15
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Disk space below 15% on {{ $labels.instance }}"
+              description: "Root filesystem on {{ $labels.instance }} has {{ $value | printf \"%.1f\" }}% free space."

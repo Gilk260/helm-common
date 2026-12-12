@@ -1,0 +1,147 @@
+---
+suite: TargetDown alert per scrape
+templates:
+  - targetdown.yaml
+release:
+  name: kyverno-prod
+  namespace: kyverno
+
+tests:
+  - it: renders nothing without scrapes
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: alerts on a VMServiceScrape by namespace and port names
+    set:
+      serviceScrapes:
+        kyverno:
+          selector:
+            matchLabels: {app: kyverno}
+          endpoints:
+            metrics-port: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: VMRule
+      - equal:
+          path: metadata.name
+          value: kyverno-target-down
+      - equal:
+          path: metadata.namespace
+          value: kyverno
+      - equal:
+          path: spec.groups[0].name
+          value: kyverno-target-down
+      - equal:
+          path: spec.groups[0].rules[0].alert
+          value: KyvernoTargetDown
+      - equal:
+          path: spec.groups[0].rules[0].expr
+          value: up{endpoint="metrics-port", namespace="kyverno"} == 0 or absent(up{endpoint="metrics-port", namespace="kyverno"})
+      - equal:
+          path: spec.groups[0].rules[0].for
+          value: 5m
+      - equal:
+          path: spec.groups[0].rules[0].labels
+          value:
+            severity: critical
+
+  - it: keeps the alert annotation template verbatim
+    set:
+      serviceScrapes:
+        kyverno:
+          selector:
+            matchLabels: {app: kyverno}
+          endpoints:
+            metrics-port: {}
+    asserts:
+      - matchRegex:
+          path: spec.groups[0].rules[0].annotations.description
+          pattern: 'Down target: \{\{ \$labels\.instance \}\}$'
+
+  - it: matches several namespaces and ports with a regex, ignoring deleted ports
+    set:
+      serviceScrapes:
+        cert-manager:
+          namespaces: [cert-manager, cert-manager-extra]
+          selector:
+            matchLabels: {app: cert-manager}
+          endpoints:
+            http-metrics: {}
+            webhook: {}
+            dropped: null
+    asserts:
+      - equal:
+          path: spec.groups[0].rules[0].alert
+          value: CertManagerTargetDown
+      - equal:
+          path: spec.groups[0].rules[0].expr
+          value: >-
+            up{endpoint=~"http-metrics|webhook", namespace=~"cert-manager|cert-manager-extra"} == 0
+            or absent(up{endpoint=~"http-metrics|webhook", namespace=~"cert-manager|cert-manager-extra"})
+
+  - it: alerts on a VMPodScrape by its job label
+    set:
+      podScrapes:
+        argocd-application-controller:
+          namespaces: [argocd]
+          selector:
+            matchLabels: {app: argocd}
+          endpoints:
+            metrics: {}
+    asserts:
+      - equal:
+          path: spec.groups[0].rules[0].alert
+          value: ArgocdApplicationControllerTargetDown
+      - equal:
+          path: spec.groups[0].rules[0].expr
+          value: up{job="kyverno/argocd-application-controller"} == 0 or absent(up{job="kyverno/argocd-application-controller"})
+
+  - it: skips scrapes with alertWhenDown false, disabled or deleted
+    set:
+      serviceScrapes:
+        quiet:
+          alertWhenDown: false
+          selector:
+            matchLabels: {app: a}
+          endpoints:
+            metrics: {}
+        off:
+          enabled: false
+          selector:
+            matchLabels: {app: b}
+          endpoints:
+            metrics: {}
+        deleted: null
+      podScrapes:
+        loud:
+          selector:
+            matchLabels: {app: c}
+          endpoints:
+            metrics: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: loud-target-down
+
+  - it: fails when a service and a pod scrape share a name
+    set:
+      serviceScrapes:
+        kyverno:
+          selector:
+            matchLabels: {app: a}
+          endpoints:
+            metrics: {}
+      podScrapes:
+        kyverno:
+          selector:
+            matchLabels: {app: a}
+          endpoints:
+            metrics: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "kyverno-target-down VMRules would collide"

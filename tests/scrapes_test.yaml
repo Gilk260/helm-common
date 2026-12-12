@@ -1,0 +1,149 @@
+---
+suite: VMServiceScrape and VMPodScrape
+templates:
+  - scrapes.yaml
+release:
+  name: kyverno-prod
+  namespace: kyverno
+
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a VMServiceScrape in the release namespace by default
+    set:
+      serviceScrapes:
+        kyverno:
+          selector:
+            matchLabels:
+              app.kubernetes.io/part-of: kyverno
+          endpoints:
+            metrics-port: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: VMServiceScrape
+      - isAPIVersion:
+          of: operator.victoriametrics.com/v1beta1
+      - equal:
+          path: metadata.name
+          value: kyverno
+      - equal:
+          path: metadata.namespace
+          value: kyverno
+      - equal:
+          path: spec.namespaceSelector.matchNames
+          value: [kyverno]
+      - equal:
+          path: spec.selector
+          value:
+            matchLabels:
+              app.kubernetes.io/part-of: kyverno
+      - equal:
+          path: spec.endpoints
+          value:
+            - port: metrics-port
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: kyverno-prod
+
+  - it: passes endpoint fields through, one endpoint per port, null ports deleted
+    set:
+      serviceScrapes:
+        kyverno:
+          namespaces: [kyverno, kyverno-extra]
+          selector:
+            matchExpressions:
+              - key: app.kubernetes.io/part-of
+                operator: Exists
+          endpoints:
+            metrics-port:
+              interval: 30s
+              path: /metrics
+            admission:
+              scheme: https
+            dropped: null
+    asserts:
+      - equal:
+          path: spec.namespaceSelector.matchNames
+          value: [kyverno, kyverno-extra]
+      - equal:
+          path: spec.endpoints
+          value:
+            - port: admission
+              scheme: https
+            - port: metrics-port
+              interval: 30s
+              path: /metrics
+
+  - it: renders a VMPodScrape with podMetricsEndpoints
+    set:
+      podScrapes:
+        argocd-application-controller:
+          namespaces: [argocd]
+          selector:
+            matchLabels:
+              app.kubernetes.io/name: argocd-application-controller
+          endpoints:
+            metrics: {}
+    asserts:
+      - isKind:
+          of: VMPodScrape
+      - equal:
+          path: spec.podMetricsEndpoints
+          value:
+            - port: metrics
+      - notExists:
+          path: spec.endpoints
+
+  - it: skips disabled and null entries
+    set:
+      serviceScrapes:
+        off:
+          enabled: false
+          selector:
+            matchLabels: {a: b}
+          endpoints:
+            metrics: {}
+        deleted: null
+      podScrapes:
+        deleted: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: fails without a selector
+    set:
+      serviceScrapes:
+        kyverno:
+          endpoints:
+            metrics: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "serviceScrapes.kyverno.selector is required"
+
+  - it: fails with an empty selector, which would scrape every Service
+    set:
+      serviceScrapes:
+        kyverno:
+          selector: {}
+          endpoints:
+            metrics: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "serviceScrapes.kyverno.selector is required"
+
+  - it: fails when every endpoint is deleted
+    set:
+      podScrapes:
+        argocd:
+          selector:
+            matchLabels: {a: b}
+          endpoints:
+            metrics: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "podScrapes.argocd needs at least one endpoint"

@@ -1,0 +1,114 @@
+{{ template "chart.header" . }}
+
+{{ template "chart.deprecationWarning" . }}
+
+{{ template "chart.badgesSection" . }}
+
+{{ template "chart.description" . }}
+
+{{ template "chart.homepageLine" . }}
+
+A standalone chart, never a dependency of another chart: each app's ApplicationSet adds it as one
+more source of the app's own Application, so its version is only ever pinned in infra-gitops.
+
+## Usage
+
+Consumed from git by tag (no Helm repository). Argo CD source:
+
+```yaml
+- repoURL: https://github.com/Gilk260/helm-common
+  targetRevision: v{{ template "chart.version" . }}
+  path: .
+  helm:
+    values: |
+      global:
+        cluster: {{ "{{ .cluster }}" }}
+        baseDomain: example.com
+    valueFiles:
+      - $values/apps/<app>/helm-common/values-common.yaml
+      - $values/apps/<app>/helm-common/values-{{ "{{ .cluster }}" }}.yaml
+    ignoreMissingValueFiles: true
+```
+
+Alert annotations with `{{ "{{ $labels.x }}" }}` belong in the value files, never in the inline
+`helm.values`: the ApplicationSet renders inline values as a Go template.
+
+Every kind is a dict keyed by resource name. Resource names are the keys, never prefixed with the
+release name, so a resource moved here from another chart keeps its name and is adopted in place.
+A per-cluster file changes one entry, disables it with `enabled: false`, or deletes it with `null`.
+Unknown keys fail the render (`values.schema.json`).
+
+### IngressRoutes
+
+```yaml
+ingressRoutes:
+  longhorn:                       # IngressRoute name
+    enabled: true
+    namespace: ""                 # default: release namespace
+    host: ""                      # default: <name>.<global.cluster>.<global.baseDomain>
+    ingressClassName: ""          # default: global.ingressClassName (traefik-internal)
+    entryPoints: [websecure]
+    service:
+      name: longhorn-frontend     # default: <name>
+      port: 80                    # number or port name
+    middlewares:                  # applied in key order
+      security-headers:
+        namespace: traefik        # optional
+    tls: {}                       # default TLSStore
+```
+
+`tpl` runs on `host` and `service.name` only, e.g. `name: "{{ "{{ .Release.Name }}" }}-grafana"`.
+
+### Scrapes
+
+```yaml
+serviceScrapes:                   # VMServiceScrape; podScrapes: VMPodScrape, same fields
+  kyverno:
+    enabled: true
+    namespaces: [kyverno]         # default: release namespace
+    selector:                     # required, non-empty
+      matchLabels:
+        app.kubernetes.io/part-of: kyverno
+    endpoints:                    # keyed by port name, fields passed through
+      metrics-port:
+        interval: 30s
+    alertWhenDown: true
+```
+
+Each scrape gets a VMRule `<name>-target-down` holding `<Name>TargetDown` (critical, `for: 5m`),
+which fires when a target is down or when none exists (scaled to zero):
+
+- VMPodScrape: `up{job="<release namespace>/<name>"}`, the job vmagent sets for a pod scrape.
+- VMServiceScrape: `up{namespace=..., endpoint=...}` from `namespaces` and the port names, since
+  the job is the Service name. Another scrape of the same port name in the same namespace is
+  covered by the same alert.
+
+### Alert rules
+
+```yaml
+alertRules:
+  kyverno:                        # VMRule name (suffix -target-down is reserved)
+    enabled: true
+    groups:
+      kyverno-policies:           # group name
+        interval: 1m              # optional
+        rules:
+          KyvernoPolicyViolations:  # alert name
+            enabled: true
+            expr: sum(kyverno_policy_results_total{rule_result="fail"}) > 0
+            for: 15m              # optional
+            labels:
+              severity: warning   # required: critical | warning | info
+            annotations:
+              summary: "{{ "{{ $labels.policy }}" }} fails"
+```
+
+Rules are copied verbatim, never through `tpl`.
+
+{{ template "chart.maintainersSection" . }}
+
+{{ template "chart.valuesSection" . }}
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

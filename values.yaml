@@ -1,0 +1,32 @@
+---
+# Every kind is a dict keyed by resource name. A per-cluster values file can
+# change one entry, disable it with `enabled: false`, or delete it with `null`,
+# without copying the others. Nothing is rendered for an empty dict, so an app
+# that declares no scrape never needs the VictoriaMetrics CRDs.
+
+global:
+  # -- Cluster name. Required when an IngressRoute derives its host
+  # (`<name>.<cluster>.<baseDomain>`). Argo CD sets it from the ApplicationSet.
+  cluster: ""
+  # -- Base domain of derived hosts. Required when an IngressRoute derives its host.
+  baseDomain: ""
+  # -- IngressClass of every IngressRoute without its own. Exposing a route on
+  # another Traefik instance (`traefik-external`) is always an explicit line.
+  ingressClassName: traefik-internal
+
+# -- Traefik IngressRoutes (`traefik.io/v1alpha1`), keyed by resource name.
+# See [IngressRoutes](#ingressroutes) for the fields of an entry.
+ingressRoutes: {}
+
+# -- VictoriaMetrics `VMServiceScrape`s, keyed by resource name. Each one also
+# gets a `<Name>TargetDown` alert unless `alertWhenDown: false`.
+# See [Scrapes](#scrapes) for the fields of an entry.
+serviceScrapes: {}
+
+# -- VictoriaMetrics `VMPodScrape`s, keyed by resource name. Same fields as
+# `serviceScrapes`; `endpoints` become `podMetricsEndpoints`.
+podScrapes: {}
+
+# -- VictoriaMetrics `VMRule`s, keyed by resource name, with groups keyed by
+# group name and alerts keyed by alert name. See [Alert rules](#alert-rules).
+alertRules: {}

@@ -1,0 +1,100 @@
+---
+suite: values schema
+templates:
+  - ingressroutes.yaml
+  - scrapes.yaml
+  - alertrules.yaml
+set:
+  global:
+    cluster: prod
+    baseDomain: example.com
+
+tests:
+  - it: accepts every kind of ci/default-values.yaml
+    values:
+      - ../ci/default-values.yaml
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects an unknown top-level key (typo of a kind)
+    set:
+      ingressRoute:
+        longhorn: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?ingressRoute'?"
+
+  - it: rejects an unknown key in an IngressRoute entry
+    set:
+      ingressRoutes:
+        longhorn:
+          hostname: ui.example.org
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?hostname'?"
+
+  - it: rejects an unknown key in a service
+    set:
+      ingressRoutes:
+        longhorn:
+          service:
+            nmae: longhorn-frontend
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?nmae'?"
+
+  - it: rejects an unknown key in a scrape entry
+    set:
+      serviceScrapes:
+        kyverno:
+          selector:
+            matchLabels: {a: b}
+          endpoint:
+            metrics: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?endpoint'? "
+
+  - it: rejects an unknown key in an alert
+    set:
+      alertRules:
+        kyverno:
+          groups:
+            g:
+              rules:
+                A:
+                  expr: vector(1)
+                  severity: info
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)additional propert(y|ies) '?severity'?"
+
+  - it: rejects a non-boolean enabled
+    set:
+      ingressRoutes:
+        longhorn:
+          enabled: "no"
+    asserts:
+      - failedTemplate:
+          errorPattern: "enabled.*boolean"
+
+  - it: accepts null entries at every level
+    set:
+      ingressRoutes:
+        longhorn: null
+      serviceScrapes:
+        kyverno: null
+      podScrapes:
+        argocd: null
+      alertRules:
+        a: null
+        b:
+          groups:
+            g: null
+        c:
+          groups:
+            g:
+              rules:
+                A: null
+    asserts:
+      - notFailedTemplate: {}
