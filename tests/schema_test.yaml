@@ -311,3 +311,13 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(?i)additional propert(y|ies) '?label'?"
+
+  - it: rejects a non-string IngressRoute annotation value
+    set:
+      ingressRoutes:
+        longhorn:
+          annotations:
+            gethomepage.dev/enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "annotations"

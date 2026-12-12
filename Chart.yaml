@@ -5,7 +5,7 @@ description: >-
   VictoriaMetrics scrapes and alert rules for one app, deployed as an extra
   source of the app's own Argo CD Application
 type: application
-version: 0.2.0
+version: 0.3.0
 
 home: https://github.com/Gilk260/helm-common
 

@@ -404,7 +404,9 @@
             }
           }
         },
-        "tls": { "type": "object" }
+        "tls": { "type": "object" },
+        "labels": { "$ref": "#/definitions/stringMap" },
+        "annotations": { "$ref": "#/definitions/stringMap" }
       }
     },
     "scrape": {

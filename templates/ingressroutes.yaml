@@ -15,7 +15,17 @@ metadata:
   name: {{ $name }}
   namespace: {{ $route.namespace | default $.Release.Namespace }}
   labels:
-    {{- include "common.labels" $ | nindent 4 }}
+    {{- toYaml (merge (include "common.labels" $ | fromYaml) ($route.labels | default dict)) | nindent 4 }}
+  {{- $annotations := dict }}
+  {{- range $key, $value := $route.annotations }}
+  {{- if not (kindIs "invalid" $value) }}
+  {{- $_ := set $annotations $key $value }}
+  {{- end }}
+  {{- end }}
+  {{- with $annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   ingressClassName: {{ required (printf "ingressRoutes.%s: no ingressClassName and no global.ingressClassName" $name) $class }}
   entryPoints:

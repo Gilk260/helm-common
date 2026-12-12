@@ -202,3 +202,45 @@ tests:
     asserts:
       - hasDocuments:
           count: 1
+
+  - it: renders annotations and extra labels next to the chart labels
+    set:
+      ingressRoutes:
+        longhorn:
+          annotations:
+            gethomepage.dev/enabled: "true"
+            gethomepage.dev/name: Longhorn
+            gethomepage.dev/skipped: null
+          labels:
+            example.com/team: storage
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            gethomepage.dev/enabled: "true"
+            gethomepage.dev/name: Longhorn
+      - equal:
+          path: metadata.labels["example.com/team"]
+          value: storage
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: longhorn-prod
+
+  - it: keeps the chart labels when an entry label collides
+    set:
+      ingressRoutes:
+        longhorn:
+          labels:
+            app.kubernetes.io/instance: other
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: longhorn-prod
+
+  - it: renders no annotations key without annotations
+    set:
+      ingressRoutes:
+        longhorn: {}
+    asserts:
+      - notExists:
+          path: metadata.annotations
