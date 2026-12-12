@@ -65,8 +65,21 @@ alertRules:
 workloads:
   ntfy:
     replicas: 2
+    volumes:
+      # A claim created by the storage app, mounted by name.
+      shared:
+        existingClaim: ntfy-shared
     containers:
       ntfy:
+        volumeMounts:
+          cache:
+            volume: shared
+            mountPath: /var/cache/ntfy
+            subPath: cache
+          attachments:
+            volume: shared
+            mountPath: /var/lib/ntfy/attachments
+            subPath: attachments
         image:
           repository: binwiederhier/ntfy
           tag: v2.11.0
