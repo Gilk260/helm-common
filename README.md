@@ -186,6 +186,30 @@ limitRanges:
         max: {memory: 4Gi}
 ```
 
+### Namespaces and volume claims
+
+A volume shared by several apps is declared once, by the app that owns the storage, in the
+namespace of the apps that mount it:
+
+```yaml
+namespaces:
+  media:                          # Namespace name, deep-merged onto defaults.namespace
+    labels:
+      pod-security.kubernetes.io/enforce: baseline
+persistentVolumeClaims:
+  media:                          # PVC name, deep-merged onto defaults.persistentVolumeClaim
+    namespace: media              # default: release namespace
+    storageClassName: longhorn    # default: the cluster's default class
+    accessModes: [ReadWriteMany]  # default: [ReadWriteOnce]
+    size: 500Gi                   # required
+    volumeMode: Filesystem        # optional
+    volumeName: ""                # optional: bind a static PersistentVolume
+```
+
+Both carry `argocd.argoproj.io/sync-options: Delete=false,Prune=false` by default: deleting the app
+or removing the entry never deletes the data, nor a namespace with everything in it. Remove it with
+`annotations: {argocd.argoproj.io/sync-options: null}`.
+
 ## Maintainers
 
 | Name | Email | Url |
@@ -212,6 +236,16 @@ limitRanges:
 | defaults.container.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsNonRoot":true}` | Container securityContext: non-root, no privilege escalation, read-only root filesystem, every capability dropped. |
 | defaults.container.volumeMounts | object | `{"tmp":{"mountPath":"/tmp"}}` | Volume mounts keyed by volume name, fields passed through. |
 | defaults.limitRange.limits | object | `{"Container":{"default":{"cpu":"500m","memory":"256Mi"},"defaultRequest":{"cpu":"50m","memory":"64Mi"}}}` | Limits keyed by type (`Container`, `Pod`, `PersistentVolumeClaim`), fields passed through. The defaults apply to containers without resources, which a ResourceQuota on requests and limits would reject. |
+| defaults.namespace.annotations | object | `{"argocd.argoproj.io/sync-options":"Delete=false,Prune=false"}` | Annotations. Argo CD never deletes nor prunes a namespace, which would delete everything in it. |
+| defaults.namespace.labels | object | `{}` | Labels, on top of the common labels, e.g. Pod Security admission. |
+| defaults.persistentVolumeClaim.accessModes | list | `["ReadWriteOnce"]` | Access modes. |
+| defaults.persistentVolumeClaim.annotations | object | `{"argocd.argoproj.io/sync-options":"Delete=false,Prune=false"}` | Annotations. Argo CD never deletes nor prunes a claim: removing it from the values or deleting the app leaves the data in place. |
+| defaults.persistentVolumeClaim.labels | object | `{}` | Labels, on top of the common labels. |
+| defaults.persistentVolumeClaim.namespace | string | `""` | Namespace of the claim. Empty: the release namespace. |
+| defaults.persistentVolumeClaim.size | string | `""` | Requested size, e.g. `50Gi`. Required. |
+| defaults.persistentVolumeClaim.storageClassName | string | `""` | StorageClass. Empty: the cluster's default class. |
+| defaults.persistentVolumeClaim.volumeMode | string | `""` | `Filesystem` or `Block`. Empty: the API default (`Filesystem`). |
+| defaults.persistentVolumeClaim.volumeName | string | `""` | PersistentVolume to bind to (a static volume). Empty: provisioned. |
 | defaults.port.expose | bool | `true` | Expose the port on the workload's Service, as `servicePort` (default: `containerPort`) targeting the port name. |
 | defaults.port.protocol | string | `"TCP"` | Protocol of the port. |
 | defaults.resourceQuota.hard | object | `{"limits.cpu":"8","limits.memory":"16Gi","pods":"30","requests.cpu":"4","requests.memory":"8Gi"}` | Hard limits of the namespace. |
@@ -252,6 +286,8 @@ limitRanges:
 | global.ingressClassName | string | `"traefik-internal"` | IngressClass of every IngressRoute without its own. Exposing a route on another Traefik instance (`traefik-external`) is always an explicit line. |
 | ingressRoutes | object | `{}` | Traefik IngressRoutes (`traefik.io/v1alpha1`), keyed by resource name. See [IngressRoutes](#ingressroutes) for the fields of an entry. |
 | limitRanges | object | `{}` | `LimitRange`s of the release namespace, keyed by name. Each entry is deep-merged onto `defaults.limitRange`. |
+| namespaces | object | `{}` | `Namespace`s keyed by name, deep-merged onto `defaults.namespace`. |
+| persistentVolumeClaims | object | `{}` | `PersistentVolumeClaim`s keyed by resource name, deep-merged onto `defaults.persistentVolumeClaim`. An entry may live in another namespace than the release, e.g. a volume the storage app declares for the apps. |
 | podScrapes | object | `{}` | VictoriaMetrics `VMPodScrape`s, keyed by resource name. Same fields as `serviceScrapes`; `endpoints` become `podMetricsEndpoints`. |
 | resourceQuotas | object | `{}` | `ResourceQuota`s of the release namespace, keyed by name. Each entry is deep-merged onto `defaults.resourceQuota`. |
 | serviceScrapes | object | `{}` | VictoriaMetrics `VMServiceScrape`s, keyed by resource name. Each one also gets a `<Name>TargetDown` alert unless `alertWhenDown: false`. See [Scrapes](#scrapes) for the fields of an entry. |

@@ -188,6 +188,30 @@ limitRanges:
         max: {memory: 4Gi}
 ```
 
+### Namespaces and volume claims
+
+A volume shared by several apps is declared once, by the app that owns the storage, in the
+namespace of the apps that mount it:
+
+```yaml
+namespaces:
+  media:                          # Namespace name, deep-merged onto defaults.namespace
+    labels:
+      pod-security.kubernetes.io/enforce: baseline
+persistentVolumeClaims:
+  media:                          # PVC name, deep-merged onto defaults.persistentVolumeClaim
+    namespace: media              # default: release namespace
+    storageClassName: longhorn    # default: the cluster's default class
+    accessModes: [ReadWriteMany]  # default: [ReadWriteOnce]
+    size: 500Gi                   # required
+    volumeMode: Filesystem        # optional
+    volumeName: ""                # optional: bind a static PersistentVolume
+```
+
+Both carry `argocd.argoproj.io/sync-options: Delete=false,Prune=false` by default: deleting the app
+or removing the entry never deletes the data, nor a namespace with everything in it. Remove it with
+`annotations: {argocd.argoproj.io/sync-options: null}`.
+
 {{ template "chart.maintainersSection" . }}
 
 {{ template "chart.valuesSection" . }}
