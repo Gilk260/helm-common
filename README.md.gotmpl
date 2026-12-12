@@ -55,7 +55,13 @@ ingressRoutes:
       security-headers:
         namespace: traefik        # optional
     tls: {}                       # default TLSStore
+    labels: {}                    # added to the chart labels, which win on a collision
+    annotations:                  # e.g. gethomepage.dev/* for homepage auto-discovery
+      gethomepage.dev/enabled: "true"
 ```
+
+`annotations` and `labels` are string maps; a `null` annotation is dropped, so a per-cluster file
+can remove one.
 
 `tpl` runs on `host` and `service.name` only, e.g. `name: "{{ "{{ .Release.Name }}" }}-grafana"`.
 

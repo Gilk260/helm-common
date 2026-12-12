@@ -1,6 +1,6 @@
 # common
 
-![Version: 0.2.0](https://img.shields.io/badge/Version-0.2.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
+![Version: 0.3.0](https://img.shields.io/badge/Version-0.3.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 
 Workloads built from container images, Traefik IngressRoutes, VictoriaMetrics scrapes and alert rules for one app, deployed as an extra source of the app's own Argo CD Application
 
@@ -15,7 +15,7 @@ Consumed from git by tag (no Helm repository). Argo CD source:
 
 ```yaml
 - repoURL: https://github.com/Gilk260/helm-common
-  targetRevision: v0.2.0
+  targetRevision: v0.3.0
   path: .
   helm:
     values: |
@@ -53,7 +53,13 @@ ingressRoutes:
       security-headers:
         namespace: traefik        # optional
     tls: {}                       # default TLSStore
+    labels: {}                    # added to the chart labels, which win on a collision
+    annotations:                  # e.g. gethomepage.dev/* for homepage auto-discovery
+      gethomepage.dev/enabled: "true"
 ```
+
+`annotations` and `labels` are string maps; a `null` annotation is dropped, so a per-cluster file
+can remove one.
 
 `tpl` runs on `host` and `service.name` only, e.g. `name: "{{ .Release.Name }}-grafana"`.
 
